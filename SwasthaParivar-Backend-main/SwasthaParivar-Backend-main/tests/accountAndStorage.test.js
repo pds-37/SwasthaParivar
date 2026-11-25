@@ -23,6 +23,7 @@ import PromptLog from "../models/PromptLog.js";
 import MLPredictionAudit from "../models/mlpredictionaudit.js";
 import { auditLoggerService } from "../services/diContainer.js";
 import reportStorageService, {
+  assertSafeObjectKey,
   buildPresignedGetUrl,
   buildReportObjectKey,
   deleteReportObject,
@@ -36,6 +37,7 @@ import {
   deleteUserAccountData,
   exportUserAccountData,
   extractActiveHealthSnapshots,
+  isMemberExportableByUser,
   sanitizeUserForExport,
 } from "../services/account/accountPrivacyService.js";
 
@@ -94,18 +96,29 @@ describe("Phase 8 & 9 DPDP Account Privacy and Report Storage Tests", () => {
     assert.strictEqual(snapshots[1].weight, 72.5);
   });
 
-  test("exportUserAccountData aggregates authorized household members and active FamilyMember health snapshots", async (t) => {
+  test("exportUserAccountData isolates personal scope and excludes private or unrelated adult household members", async (t) => {
     const userId = new mongoose.Types.ObjectId();
+    const otherAdultId = new mongoose.Types.ObjectId();
     const householdId = new mongoose.Types.ObjectId();
     const memberId = new mongoose.Types.ObjectId();
+    const otherMemberId = new mongoose.Types.ObjectId();
 
-    const scopeQuery = buildAuthorizedMemberScopeQuery(userId, householdId);
+    const scopeQuery = buildAuthorizedMemberScopeQuery(userId);
     assert.deepStrictEqual(scopeQuery, {
-      householdId,
+      $or: [{ user: userId }, { linkedUserId: userId }, { managedByUserId: userId }],
       profileStatus: { $ne: "archived" },
     });
 
+    assert.strictEqual(
+      isMemberExportableByUser(
+        { _id: otherMemberId, user: otherAdultId, linkedUserId: otherAdultId, sharingPreferences: { visibility: "private" } },
+        userId
+      ),
+      false
+    );
+
     let capturedMemberFilter = null;
+    let capturedReportFilter = null;
     t.mock.method(User, "findById", () =>
       makeLeanChain({
         _id: userId,
@@ -121,6 +134,7 @@ describe("Phase 8 & 9 DPDP Account Privacy and Report Storage Tests", () => {
       return makeLeanChain([
         {
           _id: memberId,
+          user: userId,
           name: "Meera",
           relation: "self",
           householdId,
@@ -129,13 +143,25 @@ describe("Phase 8 & 9 DPDP Account Privacy and Report Storage Tests", () => {
             spO2: [{ value: 99, date: "2026-10-05T08:00:00.000Z", source: "ble_device" }],
           },
         },
+        {
+          _id: otherMemberId,
+          user: otherAdultId,
+          linkedUserId: otherAdultId,
+          managedByUserId: userId,
+          name: "Other Adult",
+          sharingPreferences: { visibility: "private" },
+          health: { heartRate: [{ value: 99, date: "2026-10-05T08:00:00.000Z" }] },
+        },
       ]);
     });
 
     t.mock.method(Consent, "find", () => makeLeanChain([{ consentVersion: "1.0" }]));
     t.mock.method(HealthRecord, "find", () => makeLeanChain([]));
     t.mock.method(Reminder, "find", () => makeLeanChain([]));
-    t.mock.method(Report, "find", () => makeLeanChain([{ _id: "r1", title: "Lab CBC", storageProvider: "s3_r2" }]));
+    t.mock.method(Report, "find", (filter) => {
+      capturedReportFilter = filter;
+      return makeLeanChain([{ _id: "r1", title: "Lab CBC", storageProvider: "s3_r2" }]);
+    });
     t.mock.method(AIMemory, "find", () => makeLeanChain([]));
     t.mock.method(AIInsight, "find", () => makeLeanChain([]));
     t.mock.method(AIChatLog, "find", () => makeLeanChain([]));
@@ -146,7 +172,10 @@ describe("Phase 8 & 9 DPDP Account Privacy and Report Storage Tests", () => {
 
     const exported = await exportUserAccountData(userId);
     assert.ok(exported);
-    assert.deepStrictEqual(capturedMemberFilter, { householdId, profileStatus: { $ne: "archived" } });
+    assert.deepStrictEqual(capturedMemberFilter, scopeQuery);
+    assert.strictEqual("householdId" in capturedReportFilter, false);
+    assert.strictEqual(exported.members.length, 1);
+    assert.strictEqual(exported.members[0].name, "Meera");
     assert.strictEqual(exported.user.email, "meera@example.com");
     assert.strictEqual("password" in exported.user, false);
     assert.strictEqual(exported.activeHealthSnapshots.length, 1);
@@ -177,6 +206,7 @@ describe("Phase 8 & 9 DPDP Account Privacy and Report Storage Tests", () => {
       deletedObjectIds.push(rep._id);
       return { deleted: true, provider: "s3_r2" };
     });
+    t.mock.method(auditLoggerService, "logAction", async () => true);
     t.mock.method(auditLoggerService, "anonymizeUserLogs", async (uid) => {
       anonymizedUsers.push(String(uid));
     });
@@ -211,7 +241,7 @@ describe("Phase 8 & 9 DPDP Account Privacy and Report Storage Tests", () => {
     t.mock.method(HouseholdMembership, "updateOne", async () => {});
 
     const res = await deleteUserAccountData(userId);
-    assert.deepStrictEqual(res, { deleted: true });
+    assert.deepStrictEqual(res, { deleted: true, failedObjectDeletes: 0 });
     assert.deepStrictEqual(deletedObjectIds, ["rep-1"]);
     assert.deepStrictEqual(anonymizedUsers, [String(userId)]);
     assert.ok(deletedModels.includes("Session"));
@@ -323,5 +353,37 @@ describe("Phase 8 & 9 DPDP Account Privacy and Report Storage Tests", () => {
       { env: s3Env, fetchImpl: async () => ({ ok: false, status: 404 }) }
     );
     assert.deepStrictEqual(del404, { deleted: true, provider: "s3_r2" });
+
+    // Path traversal keys must be rejected cleanly
+    assert.throws(() => assertSafeObjectKey("../secret.pdf"), /path traversal/);
+    assert.throws(() => buildReportObjectKey({ ownerId: "u1", householdId: null, storedFileName: "../evil.pdf" }));
+
+    // Virtual-hosted AWS S3 URLs must NOT duplicate bucket segment
+    const vhostSigned = signS3Request({
+      method: "PUT",
+      key: "reports/u1/doc.pdf",
+      payload: buf,
+      config: {
+        endpoint: "https://swastha-reports.s3.ap-south-1.amazonaws.com",
+        bucket: "swastha-reports",
+        accessKeyId: "AKIAEXAMPLE",
+        secretAccessKey: "secret-key-material",
+        region: "ap-south-1",
+        configured: true,
+      },
+      now: new Date("2026-10-01T00:00:00.000Z"),
+    });
+    assert.strictEqual(vhostSigned.url, "https://swastha-reports.s3.ap-south-1.amazonaws.com/reports/u1/doc.pdf");
+
+    // Checksum mismatch on read must reject corrupted payloads
+    await assert.rejects(
+      () =>
+        readReportBuffer({
+          storageProvider: "mongodb_buffer",
+          checksumSha256: "0".repeat(64),
+          fileBuffer: buf,
+        }),
+      /checksum/i
+    );
   });
 });

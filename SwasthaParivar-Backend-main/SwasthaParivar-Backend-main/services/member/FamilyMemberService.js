@@ -1,7 +1,10 @@
 import mongoose from "mongoose";
 import FamilyMember from "../../models/familymembermodel.js";
+import Household from "../../models/householdmodel.js";
 import householdService from "../household/HouseholdService.js";
+import evidenceConvergenceEngine from "../hierarchical/evidenceConvergenceEngine.js";
 import { buildPaginationMeta, parsePagination } from "../../utils/pagination.js";
+import { logger } from "../../utils/logger.js";
 
 export const HEALTH_METRICS = [
   "bloodPressure",
@@ -149,16 +152,44 @@ class FamilyMemberService {
       const value = this.normalizeText(entry.value, { maxLength: 20 });
       if (!value) return null;
 
+      const pairMatch = value.match(/^(\d{2,3})\s*\/\s*(\d{2,3})$/);
+      if (pairMatch) {
+        const systolic = Number(pairMatch[1]);
+        const diastolic = Number(pairMatch[2]);
+        if (systolic < 40 || systolic > 300 || diastolic < 20 || diastolic > 200 || systolic <= diastolic) {
+          return null;
+        }
+        return {
+          value: `${systolic}/${diastolic}`,
+          date: date.toISOString(),
+          source,
+        };
+      }
+
+      const numericBp = Number(value);
+      if (!Number.isFinite(numericBp) || numericBp < 40 || numericBp > 300) {
+        return null;
+      }
+
       return {
-        value,
+        value: String(Math.round(numericBp)),
         date: date.toISOString(),
         source,
       };
     }
 
+    const metricBounds = {
+      heartRate: [20, 260],
+      bloodSugar: [10, 1200],
+      spO2: [40, 100],
+      weight: [0.5, 400],
+      sleep: [0, 24],
+      steps: [0, 200000],
+    };
+
+    const [minAllowed, maxAllowed] = metricBounds[metric] || [0, 200000];
     const value = Number(entry.value);
-    const maxAllowed = metric === "spO2" ? 100 : 200000;
-    if (!Number.isFinite(value) || value < 0 || value > maxAllowed) {
+    if (!Number.isFinite(value) || value < minAllowed || value > maxAllowed) {
       return null;
     }
 
@@ -180,15 +211,18 @@ class FamilyMemberService {
       const sourceEntries = Array.isArray(health[metric]) ? health[metric] : [];
       const timeline = new Map();
 
-      sourceEntries.slice(0, 365).forEach((entry) => {
+      sourceEntries.forEach((entry) => {
         const normalizedEntry = this.normalizeHealthEntry(metric, entry);
         if (!normalizedEntry) return;
         timeline.set(normalizedEntry.date, normalizedEntry);
       });
 
-      normalized[metric] = Array.from(timeline.values()).sort(
+      const sortedEntries = Array.from(timeline.values()).sort(
         (left, right) => new Date(left.date) - new Date(right.date)
       );
+
+      // Retain the most recent 365 sorted observations instead of truncating the tail
+      normalized[metric] = sortedEntries.slice(-365);
     }
 
     return { data: normalized };
@@ -457,13 +491,40 @@ class FamilyMemberService {
       return { status: result.status, error: { code: "MEMBER_NOT_FOUND", message: result.error } };
     }
 
+    const previousTimeline = this.buildSnapshotTimeline(result.member);
+    const previousKeySet = new Set(
+      previousTimeline.map((row) => JSON.stringify(row))
+    );
+
     const sanitizedHealth = this.sanitizeHealthPayload(payload?.health);
     if (sanitizedHealth.error) {
       return { status: 400, error: { code: "VALIDATION_ERROR", message: sanitizedHealth.error } };
     }
 
     result.member.health = sanitizedHealth.data;
+    result.member.markModified?.("health");
     await result.member.save();
+
+    const latestSnapshots = this.buildSnapshotTimeline(result.member).filter(
+      (row) => !previousKeySet.has(JSON.stringify(row))
+    );
+    if (latestSnapshots.length > 0) {
+      try {
+        const household = result.member.householdId
+          ? await Household.findById(result.member.householdId).select("location").lean()
+          : null;
+        await evidenceConvergenceEngine.processHouseholdVitalTelemetry({
+          member: result.member,
+          household,
+          snapshot: latestSnapshots[0],
+        });
+      } catch (error) {
+        logger.error(
+          { err: error.message, memberId: String(result.member._id) },
+          "Hierarchical telemetry emission failed gracefully during updateHealth"
+        );
+      }
+    }
 
     return {
       status: 200,

@@ -8,30 +8,46 @@ import capacityDeficitService from "../services/capacity/capacityDeficitService.
 import stateTransitionEngine from "../services/hierarchical/stateTransitionEngine.js";
 import { auditLoggerService } from "../services/diContainer.js";
 import {
-  getUserRoles,
+  ROLE_RANK,
+  getHighestRoleRank,
   isScopeAuthorized,
-  normalizeGeoToken,
   resolveScopedQuery,
 } from "../config/roles.js";
 import { sendError, sendSuccess } from "../utils/apiResponse.js";
 import { logger } from "../utils/logger.js";
 
 const ASHA_ALLOWED_SOURCE_TYPES = new Set(["household", "asha_worker"]);
+const FACILITY_ALLOWED_SOURCE_TYPES = new Set(["household", "asha_worker", "phc_clinic"]);
 const LEVEL_CAP_FOR_ASHA = new Set(["individual", "household", "community"]);
 
+function escapeRegex(value = "") {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 /**
- * Strip direct household/individual identifiers from HealthState records returned to
- * public-health dashboards while preserving cluster/operational attributes.
+ * Strip direct household/individual identifiers and raw vital measurements from HealthState
+ * records returned to public-health dashboards while preserving cluster attributes.
  */
 function sanitizeHealthStateForPublicView(state) {
   if (!state) return state;
   const plain = typeof state.toObject === "function" ? state.toObject() : { ...state };
   const isPersonalTier = plain.level === "individual" || plain.level === "household";
 
+  if (!isPersonalTier) {
+    return plain;
+  }
+
   return {
     ...plain,
-    nodeId: isPersonalTier ? "REDACTED_HOUSEHOLD_NODE" : plain.nodeId,
-    metadata: isPersonalTier ? { redacted: true, provenance: plain.metadata?.provenance || "aggregated" } : plain.metadata,
+    nodeId: "REDACTED_HOUSEHOLD_NODE",
+    anomalyMetrics: { redacted: true, categoryIdentified: plain.category },
+    spatialScope: {
+      state: plain.spatialScope?.state || "",
+      district: plain.spatialScope?.district || "",
+      pincode: plain.spatialScope?.pincode || "",
+      ward: plain.spatialScope?.ward || "",
+    },
+    metadata: { redacted: true, provenance: plain.metadata?.provenance || "aggregated" },
   };
 }
 
@@ -47,13 +63,30 @@ export const listHealthStates = async (req, res) => {
       });
     }
 
+    const actorRank = getHighestRoleRank(req.user);
+    if (level && actorRank <= ROLE_RANK.asha_worker && !LEVEL_CAP_FOR_ASHA.has(level)) {
+      return sendError(res, {
+        status: 403,
+        code: "FORBIDDEN",
+        message: "Your role cannot query states above community tier.",
+      });
+    }
+
     const filter = {};
-    if (level) filter.level = level;
+    if (level === "individual" || level === "household") {
+      return sendError(res, {
+        status: 403,
+        code: "FORBIDDEN",
+        message: "Raw individual or household health records are restricted from public-health listings.",
+      });
+    }
+
+    filter.level = level || { $nin: ["individual", "household"] };
     if (category) filter.category = category;
     if (stateStatus) filter.stateStatus = stateStatus;
-    if (scopeCheck.state) filter["spatialScope.state"] = scopeCheck.state;
-    if (scopeCheck.district) filter["spatialScope.district"] = scopeCheck.district;
-    if (scopeCheck.pincode) filter["spatialScope.pincode"] = scopeCheck.pincode;
+    if (scopeCheck.state) filter["spatialScope.state"] = new RegExp(`^${escapeRegex(scopeCheck.state)}$`, "i");
+    if (scopeCheck.district) filter["spatialScope.district"] = new RegExp(`^${escapeRegex(scopeCheck.district)}$`, "i");
+    if (scopeCheck.pincode) filter["spatialScope.pincode"] = String(scopeCheck.pincode).trim();
 
     const states = await HealthState.find(filter)
       .populate("activeInterventionId")
@@ -82,6 +115,14 @@ export const getHealthStateById = async (req, res) => {
       return sendError(res, { status: 404, code: "NOT_FOUND", message: "HealthState not found" });
     }
 
+    if (getHighestRoleRank(req.user) <= ROLE_RANK.asha_worker && !LEVEL_CAP_FOR_ASHA.has(state.level)) {
+      return sendError(res, {
+        status: 403,
+        code: "FORBIDDEN",
+        message: "Your role cannot inspect health states above community tier.",
+      });
+    }
+
     if (!isScopeAuthorized(req.user, state.spatialScope || {})) {
       return sendError(res, {
         status: 403,
@@ -104,12 +145,12 @@ export const getHealthStateById = async (req, res) => {
 export const transformRawSignal = async (req, res) => {
   try {
     const { level = "household", nodeId, metrics, symptoms, source, spatialScope = {}, metadata } = req.body;
-    const roles = getUserRoles(req.user);
+    const actorRank = getHighestRoleRank(req.user);
 
     const targetScope = {
-      state: spatialScope.state || req.user?.assignedScope?.state || "Uttar Pradesh",
-      district: spatialScope.district || req.user?.assignedScope?.district,
-      pincode: spatialScope.pincode || req.user?.assignedScope?.pincode,
+      state: spatialScope.state || req.user?.assignedScope?.state || "",
+      district: spatialScope.district || req.user?.assignedScope?.district || "",
+      pincode: spatialScope.pincode || req.user?.assignedScope?.pincode || "",
       ward: spatialScope.ward || "",
     };
 
@@ -121,7 +162,7 @@ export const transformRawSignal = async (req, res) => {
       });
     }
 
-    if (roles.every((r) => r === "asha_worker" || r === "user") && !LEVEL_CAP_FOR_ASHA.has(level)) {
+    if (actorRank <= ROLE_RANK.asha_worker && !LEVEL_CAP_FOR_ASHA.has(level)) {
       return sendError(res, {
         status: 403,
         code: "FORBIDDEN",
@@ -171,19 +212,26 @@ export const ingestMultiSourceEvidence = async (req, res) => {
       });
     }
 
-    const roles = getUserRoles(req.user);
-    if (roles.every((r) => r === "asha_worker" || r === "user") && !ASHA_ALLOWED_SOURCE_TYPES.has(sourceType)) {
+    const actorRank = getHighestRoleRank(req.user);
+    if (actorRank <= ROLE_RANK.asha_worker && !ASHA_ALLOWED_SOURCE_TYPES.has(sourceType)) {
       return sendError(res, {
         status: 403,
         code: "FORBIDDEN",
         message: "Your role is not authorized to ingest this clinical evidence source type.",
       });
     }
+    if (actorRank === ROLE_RANK.facility_admin && !FACILITY_ALLOWED_SOURCE_TYPES.has(sourceType)) {
+      return sendError(res, {
+        status: 403,
+        code: "FORBIDDEN",
+        message: "Facility role cannot ingest district lab or pharmacy demand signals.",
+      });
+    }
 
     const targetScope = {
-      state: spatialScope.state || req.user?.assignedScope?.state || "Uttar Pradesh",
-      district: spatialScope.district || req.user?.assignedScope?.district,
-      pincode: spatialScope.pincode || req.user?.assignedScope?.pincode,
+      state: spatialScope.state || req.user?.assignedScope?.state || "",
+      district: spatialScope.district || req.user?.assignedScope?.district || "",
+      pincode: spatialScope.pincode || req.user?.assignedScope?.pincode || "",
       ward: spatialScope.ward || "",
     };
 
@@ -241,9 +289,9 @@ export const evaluateConvergence = async (req, res) => {
       });
     }
 
-    const state = scopeCheck.state || req.user?.assignedScope?.state || "Uttar Pradesh";
-    const district = scopeCheck.district || req.user?.assignedScope?.district;
-    const pincode = scopeCheck.pincode || req.body?.pincode || req.user?.assignedScope?.pincode;
+    const state = scopeCheck.state || req.user?.assignedScope?.state || "";
+    const district = scopeCheck.district || req.user?.assignedScope?.district || "";
+    const pincode = scopeCheck.pincode || req.body?.pincode || req.user?.assignedScope?.pincode || "";
     const windowHours = Number(req.body?.windowHours || 72);
 
     const result = await evidenceConvergenceEngine.evaluateCommunityConvergence({
@@ -256,10 +304,10 @@ export const evaluateConvergence = async (req, res) => {
     await auditLoggerService.logAction({
       action: "CONVERGENCE_EVALUATE",
       resourceType: "HealthState",
-      resourceId: pincode || district || "scope",
+      resourceId: null,
       actorId: req.userId,
       ipAddress: req.ip,
-      metadata: { state, district, pincode, windowHours },
+      metadata: { scopeKey: pincode || district || "scope", state, district, pincode, windowHours },
     });
 
     return sendSuccess(res, { data: result });
@@ -337,21 +385,34 @@ export const getDistrictOverview = async (req, res) => {
       });
     }
 
-    const district = scopeCheck.district || req.query.district || req.user?.assignedScope?.district || "Gautam Buddha Nagar";
-    const pincode = scopeCheck.pincode || req.query.pincode || req.user?.assignedScope?.pincode || "201306";
-    const state = scopeCheck.state || req.user?.assignedScope?.state || "Uttar Pradesh";
+    const district = scopeCheck.district || req.query.district || req.user?.assignedScope?.district || "";
+    const pincode = scopeCheck.pincode || req.query.pincode || req.user?.assignedScope?.pincode || "";
+    const state = scopeCheck.state || req.user?.assignedScope?.state || "";
 
+    if (!district || !pincode) {
+      return sendError(res, {
+        status: 400,
+        code: "INVALID_SCOPE",
+        message: "District and 6-digit pincode are required for district overview.",
+      });
+    }
+
+    const districtRegex = new RegExp(`^${escapeRegex(district)}$`, "i");
     const [healthStates, capacity, activeInterventions, facilities] = await Promise.all([
-      HealthState.find({ "spatialScope.district": district, stateStatus: { $ne: "RESOLVED" } })
+      HealthState.find({
+        "spatialScope.district": districtRegex,
+        level: { $nin: ["individual", "household"] },
+        stateStatus: { $ne: "RESOLVED" },
+      })
         .sort({ severityScore: -1 })
         .limit(50)
         .lean(),
       capacityDeficitService.getOrInitializeCapacityState({ state, district, pincode }),
-      Intervention.find({ "targetScope.district": district, status: { $in: ["DISPATCHED", "IN_PROGRESS"] } })
+      Intervention.find({ "targetScope.district": districtRegex, status: { $in: ["DISPATCHED", "IN_PROGRESS"] } })
         .sort({ dispatchedAt: -1 })
         .limit(20)
         .lean(),
-      HealthcareFacility.find({ district }).lean(),
+      HealthcareFacility.find({ district: districtRegex }).lean(),
     ]);
 
     const safeStates = healthStates.map(sanitizeHealthStateForPublicView);
@@ -411,19 +472,30 @@ export const getStateOverview = async (req, res) => {
       });
     }
 
-    const state = scopeCheck.state || req.query.state || req.user?.assignedScope?.state || "Uttar Pradesh";
+    const state = scopeCheck.state || req.query.state || req.user?.assignedScope?.state || "";
+    if (!state) {
+      return sendError(res, {
+        status: 400,
+        code: "INVALID_SCOPE",
+        message: "State scope is required for state overview.",
+      });
+    }
 
-    const [states, capacities, interventions] = await Promise.all([
+    const stateRegex = new RegExp(`^${escapeRegex(state)}$`, "i");
+    const [states, capacities, filteredInterventions] = await Promise.all([
       HealthState.find({
-        "spatialScope.state": state,
+        "spatialScope.state": stateRegex,
         level: { $in: ["community", "facility", "district", "state"] },
         stateStatus: { $ne: "RESOLVED" },
       })
         .sort({ severityScore: -1 })
         .limit(100)
         .lean(),
-      CapacityState.find({ state }).sort({ recordedAt: -1 }).limit(50).lean(),
-      Intervention.find({ status: { $in: ["DISPATCHED", "IN_PROGRESS"] } })
+      CapacityState.find({ state: stateRegex }).sort({ recordedAt: -1 }).limit(50).lean(),
+      Intervention.find({
+        "targetScope.state": stateRegex,
+        status: { $in: ["DISPATCHED", "IN_PROGRESS"] },
+      })
         .sort({ dispatchedAt: -1 })
         .limit(30)
         .lean(),
@@ -441,10 +513,6 @@ export const getStateOverview = async (req, res) => {
       }
       districtSummary[dist].maxSeverity = Math.max(districtSummary[dist].maxSeverity, hs.severityScore || 0);
     }
-
-    const filteredInterventions = interventions.filter(
-      (inv) => !inv.targetScope?.state || normalizeGeoToken(inv.targetScope.state) === normalizeGeoToken(state)
-    );
 
     return sendSuccess(res, {
       data: {
@@ -481,7 +549,14 @@ export const getAshaTasks = async (req, res) => {
       });
     }
 
-    const pincode = scopeCheck.pincode || req.query.pincode || req.user?.assignedScope?.pincode || "201306";
+    const pincode = scopeCheck.pincode || req.query.pincode || req.user?.assignedScope?.pincode || "";
+    if (!pincode) {
+      return sendError(res, {
+        status: 400,
+        code: "INVALID_SCOPE",
+        message: "Pincode is required to load ASHA tasks.",
+      });
+    }
 
     const filter = {
       "targetScope.pincode": pincode,
@@ -524,13 +599,22 @@ export const submitAshaSurvey = async (req, res) => {
     }
 
     const { ward, symptoms, householdCount, positiveScreenCount, notes } = req.body;
-    const pincode = scopeCheck.pincode || req.body.pincode || req.user?.assignedScope?.pincode || "201306";
-    const district = scopeCheck.district || req.body.district || req.user?.assignedScope?.district || "Gautam Buddha Nagar";
-    const state = scopeCheck.state || req.body.state || req.user?.assignedScope?.state || "Uttar Pradesh";
+    const pincode = scopeCheck.pincode || req.body.pincode || req.user?.assignedScope?.pincode || "";
+    const district = scopeCheck.district || req.body.district || req.user?.assignedScope?.district || "";
+    const state = scopeCheck.state || req.body.state || req.user?.assignedScope?.state || "";
 
+    if (!district || !pincode) {
+      return sendError(res, {
+        status: 400,
+        code: "INVALID_SCOPE",
+        message: "District and 6-digit pincode are required for field surveys.",
+      });
+    }
+
+    const pseudonymousAshaId = healthStateTransformer.createPseudonymousNodeId("ASHA", req.userId);
     const signal = await evidenceConvergenceEngine.ingestEvidenceSignal({
       sourceType: "asha_worker",
-      sourceIdentifier: String(req.userId),
+      sourceIdentifier: pseudonymousAshaId,
       spatialScope: {
         state,
         district,

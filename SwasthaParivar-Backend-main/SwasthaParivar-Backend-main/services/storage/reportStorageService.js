@@ -10,6 +10,7 @@ function getStorageConfig(env = process.env) {
   ).trim();
   const region = String(env.OBJECT_STORAGE_REGION || env.S3_REGION || "auto").trim();
   const sseEnabled = String(env.OBJECT_STORAGE_SSE || "AES256").trim();
+  const forcePathStyle = String(env.OBJECT_STORAGE_FORCE_PATH_STYLE || "").toLowerCase() === "true";
 
   return {
     endpoint,
@@ -18,7 +19,46 @@ function getStorageConfig(env = process.env) {
     secretAccessKey,
     region,
     sseEnabled,
+    forcePathStyle,
     configured: Boolean(endpoint && bucket && accessKeyId && secretAccessKey),
+  };
+}
+
+export function assertSafeObjectKey(key) {
+  const raw = String(key || "");
+  if (!raw || raw.startsWith("/") || raw.includes("\\") || raw.includes("\0")) {
+    throw new Error("Invalid report object key: unsafe path characters");
+  }
+  const segments = raw.split("/");
+  if (segments.some((seg) => !seg || seg === "." || seg === "..")) {
+    throw new Error("Invalid report object key: path traversal segment rejected");
+  }
+  return raw;
+}
+
+function rfc3986Encode(value) {
+  return encodeURIComponent(String(value)).replace(
+    /[!'()*]/g,
+    (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`
+  );
+}
+
+function resolveCanonicalLocation(config, key) {
+  const safeKey = assertSafeObjectKey(key);
+  const endpointUrl = new URL(config.endpoint);
+  const basePath = endpointUrl.pathname.replace(/\/+$/, "");
+  const isVirtualHosted =
+    !config.forcePathStyle &&
+    endpointUrl.hostname.toLowerCase().startsWith(`${config.bucket.toLowerCase()}.`);
+
+  const canonicalUri = isVirtualHosted
+    ? `${basePath}/${encodeS3Path(safeKey)}`
+    : `${basePath}/${rfc3986Encode(config.bucket)}/${encodeS3Path(safeKey)}`;
+
+  return {
+    endpointUrl,
+    canonicalUri,
+    urlBase: `${endpointUrl.origin}${canonicalUri}`,
   };
 }
 
@@ -41,7 +81,7 @@ function formatAmzDate(date = new Date()) {
 function encodeS3Path(key) {
   return String(key || "")
     .split("/")
-    .map((segment) => encodeURIComponent(segment))
+    .map((segment) => rfc3986Encode(segment))
     .join("/");
 }
 
@@ -61,9 +101,8 @@ export function signS3Request({
     throw new Error("Object storage credentials are not configured");
   }
 
-  const endpointUrl = new URL(config.endpoint);
+  const { endpointUrl, canonicalUri, urlBase } = resolveCanonicalLocation(config, key);
   const { amzDate, dateStamp } = formatAmzDate(now);
-  const canonicalUri = `/${config.bucket}/${encodeS3Path(key)}`;
   const payloadHash = sha256Hex(payload);
 
   const headers = {
@@ -107,7 +146,7 @@ export function signS3Request({
   const signature = createHmac("sha256", kSigning).update(stringToSign).digest("hex");
 
   return {
-    url: `${config.endpoint}${canonicalUri}`,
+    url: urlBase,
     headers: {
       ...headers,
       Authorization: `AWS4-HMAC-SHA256 Credential=${config.accessKeyId}/${credentialScope}, SignedHeaders=${signedHeaders}, Signature=${signature}`,
@@ -126,22 +165,23 @@ export function buildPresignedGetUrl({
 }) {
   if (!config.configured) return null;
 
-  const endpointUrl = new URL(config.endpoint);
+  const { endpointUrl, canonicalUri, urlBase } = resolveCanonicalLocation(config, key);
   const { amzDate, dateStamp } = formatAmzDate(now);
   const credentialScope = `${dateStamp}/${config.region}/s3/aws4_request`;
-  const canonicalUri = `/${config.bucket}/${encodeS3Path(key)}`;
   const ttl = Math.min(900, Math.max(30, Number(expiresInSeconds || 300)));
 
-  const queryParams = new URLSearchParams({
+  const paramsMap = {
     "X-Amz-Algorithm": "AWS4-HMAC-SHA256",
     "X-Amz-Credential": `${config.accessKeyId}/${credentialScope}`,
     "X-Amz-Date": amzDate,
     "X-Amz-Expires": String(ttl),
     "X-Amz-SignedHeaders": "host",
-  });
-  queryParams.sort();
+  };
+  const canonicalQuery = Object.keys(paramsMap)
+    .sort()
+    .map((paramKey) => `${rfc3986Encode(paramKey)}=${rfc3986Encode(paramsMap[paramKey])}`)
+    .join("&");
 
-  const canonicalQuery = queryParams.toString();
   const canonicalHeaders = `host:${endpointUrl.host}\n`;
   const canonicalRequest = [
     "GET",
@@ -165,7 +205,7 @@ export function buildPresignedGetUrl({
   const kSigning = hmacSha256(kService, "aws4_request");
   const signature = createHmac("sha256", kSigning).update(stringToSign).digest("hex");
 
-  return `${config.endpoint}${canonicalUri}?${canonicalQuery}&X-Amz-Signature=${signature}`;
+  return `${urlBase}?${canonicalQuery}&X-Amz-Signature=${signature}`;
 }
 
 export function isObjectStorageConfigured(env = process.env) {
@@ -173,8 +213,14 @@ export function isObjectStorageConfigured(env = process.env) {
 }
 
 export function buildReportObjectKey({ ownerId, householdId, storedFileName }) {
-  const tenant = householdId ? `households/${String(householdId)}` : `users/${String(ownerId)}`;
-  return `reports/${tenant}/${storedFileName}`;
+  const safeName = String(storedFileName || "").trim();
+  if (!safeName || safeName.includes("/") || safeName.includes("\\") || safeName.includes("..")) {
+    throw new Error("Invalid report filename for object storage key");
+  }
+  const tenant = householdId
+    ? `households/${assertSafeObjectKey(String(householdId))}`
+    : `users/${assertSafeObjectKey(String(ownerId))}`;
+  return assertSafeObjectKey(`reports/${tenant}/${safeName}`);
 }
 
 export async function storeReportObject(
@@ -250,10 +296,18 @@ export async function readReportBuffer(report, { env = process.env, fetchImpl = 
       throw new Error(`Object storage read failed with status ${response.status}`);
     }
     const arrayBuffer = await response.arrayBuffer();
-    return Buffer.from(arrayBuffer);
+    const buffer = Buffer.from(arrayBuffer);
+    if (report.checksumSha256 && sha256Hex(buffer) !== report.checksumSha256) {
+      throw new Error("Report checksum verification failed for remote object");
+    }
+    return buffer;
   }
 
-  return report.fileBuffer || null;
+  const localBuffer = report.fileBuffer || null;
+  if (localBuffer && report.checksumSha256 && sha256Hex(localBuffer) !== report.checksumSha256) {
+    throw new Error("Report checksum verification failed for buffered object");
+  }
+  return localBuffer;
 }
 
 export async function deleteReportObject(report, { env = process.env, fetchImpl = fetch } = {}) {
@@ -287,6 +341,7 @@ export async function deleteReportObject(report, { env = process.env, fetchImpl 
 }
 
 export default {
+  assertSafeObjectKey,
   isObjectStorageConfigured,
   buildReportObjectKey,
   signS3Request,

@@ -12,8 +12,8 @@
 | `PORT` | Recommended | `5000` |
 | `MONGO_URI` | Yes | MongoDB connection URI (fails fast on boot if unset) |
 | `JWT_SECRET` | Yes | Strong random secret for access/refresh signing |
-| `ENCRYPTION_KEYS` | Recommended (Prod) | Comma-separated versioned keys (`V1:<64 hex chars>`). Avoid ephemeral runtime fallback in production. |
-| `HEALTH_SIGNAL_SALT` | Recommended (Prod) | Dedicated secret key for HMAC pseudonymous node tokens (`HH-*`); falls back to `JWT_SECRET` if unset |
+| `ENCRYPTION_KEYS` | **Yes (Prod)** | Comma-separated versioned keys (`V1:<64 hex chars>`). `KeyManagementService` throws on startup in `production` if unset. |
+| `HEALTH_SIGNAL_SALT` | **Yes (Prod)** | Secret key for HMAC pseudonymous node tokens (`HH-*`); falls back to `JWT_SECRET` in dev/test, throws in `production` if both unset |
 | `CORS_ORIGINS` / `CLIENT_URLS` | Yes | Comma-separated allowed origins (e.g., `https://swastha-parivar-ten.vercel.app`) |
 | `COOKIE_SAME_SITE` | Conditional | `"none"` in cross-origin prod HTTPS, `"strict"` locally |
 | `REDIS_URL` | Recommended | Redis instance for distributed state / rate limiting |
@@ -25,7 +25,7 @@
 | `OBJECT_STORAGE_BUCKET` (`S3_BUCKET`) | Conditional | Bucket name (enables `s3_r2` when all 4 object storage vars are set; otherwise falls back to `mongodb_buffer`) |
 | `OBJECT_STORAGE_ACCESS_KEY_ID` (`S3_ACCESS_KEY_ID`) | Conditional | Access key ID with scoped bucket read/put/delete permissions |
 | `OBJECT_STORAGE_SECRET_ACCESS_KEY` (`S3_SECRET_ACCESS_KEY`) | Conditional | Secret key for SigV4 signing |
-| `OBJECT_STORAGE_REGION` (`S3_REGION`) / `OBJECT_STORAGE_SSE` | Optional | Defaults: `"auto"`, `"AES256"` |
+| `OBJECT_STORAGE_REGION` (`S3_REGION`) / `OBJECT_STORAGE_SSE` | Optional | Defaults: `"auto"`, `"AES256"` (set `OBJECT_STORAGE_FORCE_PATH_STYLE=true` to force path-style URLs on custom endpoints) |
 | `SENTRY_DSN` / `SENTRY_ENVIRONMENT` / `APP_VERSION` | Optional | Error telemetry & release correlation |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` / `GOOGLE_REDIRECT_URI` | Optional | OAuth sign-in |
 | `PRIVACY_POLICY_VERSION` | Optional | Defaults to `"v1.0"` |
@@ -63,7 +63,7 @@ npm test
 
 # Frontend lint, unit helpers, and production bundle
 cd ../../SwasthaParivar-Frontend-main/SwasthaParivar-Frontend-main
-node node_modules/eslint/bin/eslint.js src
+npm run lint
 node --test src/lib/bleGatt.test.js src/lib/permissions.test.js src/lib/api.test.js
 node node_modules/vite/bin/vite.js build
 

@@ -12,6 +12,7 @@ export const getCapacity = async (req, res) => {
       state: req.query.state,
       district: req.query.district,
       pincode: req.query.pincode,
+      facilityId: req.query.facilityId,
     });
 
     if (!scopeCheck.authorized) {
@@ -22,9 +23,16 @@ export const getCapacity = async (req, res) => {
       });
     }
 
-    const state = scopeCheck.state || req.user?.assignedScope?.state || "Uttar Pradesh";
-    const district = scopeCheck.district || req.query.district || req.user?.assignedScope?.district || "Gautam Buddha Nagar";
-    const pincode = scopeCheck.pincode || req.query.pincode || req.user?.assignedScope?.pincode || "201306";
+    const state = scopeCheck.state || req.query.state || req.user?.assignedScope?.state || "";
+    const district = scopeCheck.district || req.query.district || req.user?.assignedScope?.district || "";
+    const pincode = scopeCheck.pincode || req.query.pincode || req.user?.assignedScope?.pincode || "";
+    if (!district || !pincode) {
+      return sendError(res, {
+        status: 400,
+        code: "INVALID_SCOPE",
+        message: "District and 6-digit pincode are required for capacity queries.",
+      });
+    }
 
     const capacity = await capacityDeficitService.getOrInitializeCapacityState({ state, district, pincode });
     return sendSuccess(res, { data: capacity });
@@ -52,7 +60,7 @@ export const updateCapacityMetrics = async (req, res) => {
     }
 
     const targetScope = {
-      state: existing.state || "Uttar Pradesh",
+      state: existing.state || "",
       district: existing.district,
       pincode: existing.pincode,
       facilityId: existing.facilityCode || (existing.facilityId ? String(existing.facilityId) : ""),
@@ -128,7 +136,7 @@ export const listFacilities = async (req, res) => {
 export const createFacility = async (req, res) => {
   try {
     const targetScope = {
-      state: req.body.state || req.user?.assignedScope?.state || "Uttar Pradesh",
+      state: req.body.state || req.user?.assignedScope?.state || "",
       district: req.body.district,
       pincode: req.body.pincode,
       facilityId: req.body.facilityId,

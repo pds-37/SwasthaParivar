@@ -28,13 +28,13 @@ const householdSchema = new mongoose.Schema({
     index: true,
   },
   location: {
-    pincode: { type: String, default: "201306", index: true },
-    district: { type: String, default: "Gautam Buddha Nagar", index: true },
-    state: { type: String, default: "Uttar Pradesh" },
-    ward: { type: String, default: "Knowledge Park III" },
+    pincode: { type: String, default: "", index: true },
+    district: { type: String, default: "", index: true },
+    state: { type: String, default: "" },
+    ward: { type: String, default: "" },
     coordinates: {
       type: [Number], // [longitude, latitude]
-      default: [77.4977, 28.4744],
+      default: [],
     },
   },
 }, { timestamps: true });

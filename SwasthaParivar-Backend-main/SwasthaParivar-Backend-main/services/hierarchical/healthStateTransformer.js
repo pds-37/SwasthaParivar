@@ -12,8 +12,13 @@ import { logger } from "../../utils/logger.js";
  * - Uses keyed HMAC/SHA-256 pseudonymous tokens for repeatable aggregation without re-identification.
  */
 
-const NODE_HASH_SECRET =
-  process.env.HEALTH_SIGNAL_SALT || process.env.JWT_SECRET || "swastha-hierarchical-pseudonym-v1";
+function getNodeHashSecret() {
+  const configured = process.env.HEALTH_SIGNAL_SALT || process.env.JWT_SECRET;
+  if (process.env.NODE_ENV === "production" && !configured) {
+    throw new Error("HEALTH_SIGNAL_SALT or JWT_SECRET is required in production for pseudonymous hashing.");
+  }
+  return configured || "swastha-hierarchical-pseudonym-v1";
+}
 
 export function parseBloodPressureReading(value) {
   if (typeof value === "number" && Number.isFinite(value)) {
@@ -66,15 +71,17 @@ export function normalizeVitalMetrics(rawMetrics = {}) {
 
 export function createPseudonymousNodeId(prefix = "HH", rawId = "") {
   const digest = crypto
-    .createHmac("sha256", NODE_HASH_SECRET)
+    .createHmac("sha256", getNodeHashSecret())
     .update(String(rawId || "anonymous"))
     .digest("hex")
     .slice(0, 16);
   return `${prefix}-${digest}`;
 }
 
-export function classifyClinicalCategory(metrics = {}, symptoms = []) {
+export function classifyClinicalCategory(metrics = {}, symptoms = [], options = {}) {
   const normSymptoms = (symptoms || []).map((s) => String(s).toLowerCase());
+  const age = options?.age !== undefined && options?.age !== null ? Number(options.age) : null;
+  const applyAdultLowWeight = age === null || !Number.isFinite(age) || age >= 12;
 
   const hasResp = normSymptoms.some((s) =>
     ["cough", "breathlessness", "wheezing", "sore throat", "chest tightness"].some((k) => s.includes(k))
@@ -102,7 +109,7 @@ export function classifyClinicalCategory(metrics = {}, symptoms = []) {
   }
   if (
     (normalized.bloodSugar !== null && (normalized.bloodSugar >= 220 || normalized.bloodSugar <= 60)) ||
-    (normalized.weight !== null && (normalized.weight < 25 || normalized.weight > 180))
+    (normalized.weight !== null && ((applyAdultLowWeight && normalized.weight < 25) || normalized.weight > 180))
   ) {
     return "METABOLIC_CHRONIC";
   }
@@ -110,39 +117,43 @@ export function classifyClinicalCategory(metrics = {}, symptoms = []) {
   return "GENERAL_STABLE";
 }
 
-export function computeSeverityScore(metrics = {}, symptoms = [], trendFlags = []) {
+export function computeSeverityScore(metrics = {}, symptoms = [], trendFlags = [], options = {}) {
   let score = 0.1; // Base normal score
   const count = (symptoms || []).length;
   score += Math.min(0.4, count * 0.1);
 
   const normalized = normalizeVitalMetrics(metrics);
+  const age = options?.age !== undefined && options?.age !== null ? Number(options.age) : null;
+  const applyAdultLowWeight = age === null || !Number.isFinite(age) || age >= 12;
 
   if (normalized.bpSystolic !== null) {
-    if (normalized.bpSystolic >= 180 || normalized.bpSystolic <= 85) score += 0.45;
-    else if (normalized.bpSystolic >= 140) score += 0.25;
+    if (normalized.bpSystolic >= 180 || normalized.bpSystolic <= 80) score += 0.65;
+    else if (normalized.bpSystolic <= 85 || normalized.bpSystolic >= 140) score += 0.25;
   }
 
   if (normalized.bpDiastolic !== null) {
-    if (normalized.bpDiastolic >= 120) score += 0.35;
+    if (normalized.bpDiastolic >= 120) score += 0.65;
     else if (normalized.bpDiastolic >= 90 && (normalized.bpSystolic ?? 120) < 140) score += 0.2;
   }
 
   if (normalized.bloodSugar !== null) {
-    if (normalized.bloodSugar >= 280 || normalized.bloodSugar <= 50) score += 0.35;
+    if (normalized.bloodSugar >= 350 || normalized.bloodSugar <= 54) score += 0.65;
+    else if (normalized.bloodSugar >= 280) score += 0.35;
     else if (normalized.bloodSugar >= 180 || normalized.bloodSugar < 70) score += 0.2;
   }
 
   if (normalized.heartRate !== null) {
-    if (normalized.heartRate >= 130 || normalized.heartRate <= 40) score += 0.3;
+    if (normalized.heartRate >= 150 || normalized.heartRate <= 40) score += 0.65;
+    else if (normalized.heartRate >= 130) score += 0.3;
     else if (normalized.heartRate >= 105 || normalized.heartRate < 50) score += 0.15;
   }
 
   if (normalized.spO2 !== null) {
-    if (normalized.spO2 <= 90) score += 0.45;
+    if (normalized.spO2 <= 90) score += 0.65;
     else if (normalized.spO2 < 94) score += 0.25;
   }
 
-  if (normalized.weight !== null && (normalized.weight < 25 || normalized.weight > 180)) {
+  if (normalized.weight !== null && ((applyAdultLowWeight && normalized.weight < 25) || normalized.weight > 180)) {
     score += 0.2;
   }
 
@@ -178,8 +189,8 @@ export async function transformSignalToHealthState({
 }) {
   try {
     const normalized = normalizeVitalMetrics(metrics);
-    const category = classifyClinicalCategory(normalized, symptoms);
-    const severityScore = computeSeverityScore(normalized, symptoms, trendFlags);
+    const category = classifyClinicalCategory(normalized, symptoms, { age: metadata?.age });
+    const severityScore = computeSeverityScore(normalized, symptoms, trendFlags, { age: metadata?.age });
     const severity = getSeverityBand(severityScore);
 
     const confidence =
@@ -217,15 +228,17 @@ export async function transformSignalToHealthState({
     };
 
     const safeScope = {
-      pincode: spatialScope.pincode || "201306",
-      ward: spatialScope.ward || "",
-      district: spatialScope.district || "Gautam Buddha Nagar",
-      state: spatialScope.state || "Uttar Pradesh",
-      // Omit exact household GPS on household/individual tiers to protect residential location privacy
+      pincode: String(spatialScope.pincode || "").trim(),
+      ward: String(spatialScope.ward || "").trim(),
+      district: String(spatialScope.district || "").trim(),
+      state: String(spatialScope.state || "").trim(),
+      // Omit household GPS coordinates to protect residential privacy
       coordinates:
         level === "household" || level === "individual"
-          ? [77.4977, 28.4744]
-          : spatialScope.coordinates || [77.4977, 28.4744],
+          ? []
+          : Array.isArray(spatialScope.coordinates)
+            ? spatialScope.coordinates
+            : [],
     };
 
     if (level === "household" || level === "individual") {

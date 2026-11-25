@@ -46,7 +46,16 @@ export function evaluateStateTransitionLogic({
   const isStrongConvergence = confidence >= 0.55 && evidenceCount >= 2;
   const isCapacityConstrained = capacityDeficit >= 0.40;
 
-  // 1. Extreme deficit override: If hospitals/beds have severe deficit (>= 0.70), fast-track escalation to District command
+  // 1. Unconditional critical severity escalation override (life-threatening severity requires escalation regardless of capacity deficit)
+  if (severityScore >= 0.85) {
+    return {
+      transition: "ESCALATE",
+      targetLevel: getNextLevelUp(currentLevel),
+      reason: `Critical clinical severity (${severityScore}) triggers unconditional upward escalation.`,
+    };
+  }
+
+  // 2. Extreme deficit override: If hospitals/beds have severe deficit (>= 0.70), fast-track escalation to District command
   if (capacityDeficit >= 0.70 && (isHighRisk || isStrongConvergence)) {
     return {
       transition: "ESCALATE",
@@ -87,11 +96,19 @@ export async function processHealthStateTransition(healthStateId) {
   const healthState = await HealthState.findById(healthStateId);
   if (!healthState) throw new Error("HealthState not found");
 
-  const pincode = healthState.spatialScope?.pincode || "201306";
-  const district = healthState.spatialScope?.district || "Gautam Buddha Nagar";
+  const pincode = String(healthState.spatialScope?.pincode || "").trim();
+  const district = String(healthState.spatialScope?.district || "").trim();
+
+  if (!district || !pincode) {
+    throw new Error("HealthState spatialScope requires district and pincode for capacity conditioning");
+  }
 
   // Fetch or evaluate geographic capacity state
-  const capacityState = await capacityDeficitService.getOrInitializeCapacityState({ district, pincode });
+  const capacityState = await capacityDeficitService.getOrInitializeCapacityState({
+    state: String(healthState.spatialScope?.state || "").trim(),
+    district,
+    pincode,
+  });
 
   const decision = evaluateStateTransitionLogic({
     severityScore: healthState.severityScore,

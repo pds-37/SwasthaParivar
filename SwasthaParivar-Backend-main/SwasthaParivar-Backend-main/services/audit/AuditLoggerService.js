@@ -1,67 +1,101 @@
 import { createHash } from "node:crypto";
+import mongoose from "mongoose";
 
 const GENESIS_HASH = "0000000000000000000000000000000000000000000000000000000000000000";
 const LATEST_HASH_KEY = "audit_log_latest_hash";
+const MAX_HASH_CHAIN_RETRIES = 5;
 
 export function createAuditLoggerService({ AuditLogModel, SystemStateModel, loggerInstance }) {
   return {
     /**
      * Logs an action to the tamper-evident AuditLog collection.
-     * Runs asynchronously and guarantees strict sequential hashing via SystemState.
+     * Uses optimistic CAS sequence serialization on SystemState and immutable non-PII payload digests.
      */
-    async logAction({ action, resourceType, resourceId, actorId, ipAddress = "unknown", metadata = {} }) {
-    try {
-      // Find and update the latest hash in a single atomic operation
-      const state = await SystemStateModel.findOneAndUpdate(
-        { key: LATEST_HASH_KEY },
-        { $setOnInsert: { value: GENESIS_HASH } }, // Upsert base case
-        { new: false, upsert: true } // Returns the document BEFORE update
-      );
+    async logAction({
+      action,
+      resourceType,
+      resourceId,
+      actorId,
+      ipAddress = "unknown",
+      metadata = {},
+      strict = false,
+    }) {
+      try {
+        const validResourceId =
+          resourceId && mongoose.Types.ObjectId.isValid(String(resourceId))
+            ? resourceId
+            : null;
+        const actorRef = createHash("sha256")
+          .update(String(actorId || "anonymous"))
+          .digest("hex")
+          .slice(0, 16);
 
-      const previousHash = state ? state.value : GENESIS_HASH;
+        for (let attempt = 1; attempt <= MAX_HASH_CHAIN_RETRIES; attempt += 1) {
+          await SystemStateModel.findOneAndUpdate(
+            { key: LATEST_HASH_KEY },
+            { $setOnInsert: { value: GENESIS_HASH } },
+            { new: false, upsert: true }
+          );
 
-      const payload = {
-        action,
-        resourceType,
-        resourceId: String(resourceId || "null"),
-        actorId: String(actorId),
-        ipAddress,
-        metadata: JSON.stringify(metadata)
-      };
+          const headState = await SystemStateModel.findOne({ key: LATEST_HASH_KEY }).lean();
+          const previousHash = headState?.value || GENESIS_HASH;
 
-      // Calculate the current hash: SHA-256(previousHash + stringified_payload)
-      const dataToHash = previousHash + JSON.stringify(payload);
-      const currentHash = createHash("sha256").update(dataToHash).digest("hex");
+          // Keep hashed payload free of PII that anonymizeUserLogs() later wipes
+          const payload = {
+            action,
+            resourceType,
+            resourceId: String(validResourceId || "null"),
+            actorRef,
+            metadata: JSON.stringify(metadata),
+          };
 
-      // We must now update the SystemState to point to this new hash.
-      // Note: A true distributed lock is safer here, but this suffices for our scale.
-      await SystemStateModel.updateOne(
-        { key: LATEST_HASH_KEY, value: previousHash },
-        { $set: { value: currentHash } }
-      );
+          const dataToHash = previousHash + JSON.stringify(payload);
+          const currentHash = createHash("sha256").update(dataToHash).digest("hex");
 
-      // Save the log
-      await AuditLogModel.create({
-        action,
-        resourceType,
-        resourceId,
-        actorId,
-        ipAddress,
-        metadata,
-        previousHash,
-        hash: currentHash
-      });
+          const casUpdated = await SystemStateModel.findOneAndUpdate(
+            { key: LATEST_HASH_KEY, value: previousHash },
+            { $set: { value: currentHash } },
+            { new: true }
+          );
 
-    } catch (error) {
-      loggerInstance.error({ msg: "Failed to write audit log", error: error.message, action, actorId });
-      // In a strict compliance environment, we might want to halt the system if audit logging fails.
-      // For SwasthaParivar V2, we will log the error but allow the request to proceed.
-    }
-  },
+          if (!casUpdated) {
+            continue;
+          }
+
+          await AuditLogModel.create({
+            action,
+            resourceType,
+            resourceId: validResourceId,
+            actorId,
+            ipAddress,
+            metadata: {
+              ...metadata,
+              actorRef,
+            },
+            previousHash,
+            hash: currentHash,
+          });
+          return true;
+        }
+
+        throw new Error("Audit hash chain contention exceeded max CAS retries");
+      } catch (error) {
+        loggerInstance.error({
+          msg: "Failed to write audit log",
+          error: error.message,
+          action,
+          actorId: String(actorId || ""),
+        });
+        if (strict) {
+          throw error;
+        }
+        return false;
+      }
+    },
 
     /**
      * Cryptographically anonymizes all audit logs for a given user.
-     * This preserves the hash chain while wiping identifying data.
+     * Preserves immutable chain payload (actorRef + previousHash + hash) while wiping identifying fields.
      */
     async anonymizeUserLogs(userId) {
       await AuditLogModel.updateMany(
@@ -70,11 +104,11 @@ export function createAuditLoggerService({ AuditLogModel, SystemStateModel, logg
           $set: {
             anonymized: true,
             ipAddress: "redacted",
-            actorId: "000000000000000000000000", // valid null object id
-            "metadata.anonymizedAt": new Date().toISOString()
-          }
+            actorId: "000000000000000000000000",
+            "metadata.anonymizedAt": new Date().toISOString(),
+          },
         }
       );
-    }
+    },
   };
 }

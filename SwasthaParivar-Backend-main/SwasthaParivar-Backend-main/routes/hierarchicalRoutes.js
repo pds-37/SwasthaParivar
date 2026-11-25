@@ -31,9 +31,11 @@ import {
   convergenceEvaluateSchema,
   createFacilitySchema,
   dispatchInterventionSchema,
+  evidenceIngestSchema,
   healthStateIdParamSchema,
   healthStateTransitionParamSchema,
   interventionFeedbackSchema,
+  transformSignalSchema,
   updateCapacitySchema,
 } from "../validations/hierarchicalSchemas.js";
 
@@ -50,8 +52,18 @@ router.get(
   validate(healthStateIdParamSchema, "params"),
   getHealthStateById
 );
-router.post("/transform", requirePermission(PERMISSIONS.SIGNAL_TRANSFORM), transformRawSignal);
-router.post("/evidence/ingest", requirePermission(PERMISSIONS.EVIDENCE_INGEST), ingestMultiSourceEvidence);
+router.post(
+  "/transform",
+  requirePermission(PERMISSIONS.SIGNAL_TRANSFORM),
+  validate(transformSignalSchema),
+  transformRawSignal
+);
+router.post(
+  "/evidence/ingest",
+  requirePermission(PERMISSIONS.EVIDENCE_INGEST),
+  validate(evidenceIngestSchema),
+  ingestMultiSourceEvidence
+);
 router.post(
   "/convergence/evaluate",
   requirePermission(PERMISSIONS.CONVERGENCE_EVALUATE),

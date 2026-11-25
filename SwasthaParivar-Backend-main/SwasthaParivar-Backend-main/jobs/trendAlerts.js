@@ -96,12 +96,37 @@ const evaluateTrend = (values, threshold) => {
 };
 
 async function saveTrendInsight(user, member, message, metricKey) {
+  const lookbackCutoff = new Date(Date.now() - ALERT_LOOKBACK_WINDOW_MS);
+  if (typeof AIInsight.findOneAndUpdate === "function") {
+    const prior = await AIInsight.findOneAndUpdate(
+      {
+        ownerId: user._id,
+        memberId: member._id,
+        adviceSummary: message,
+        createdAt: { $gte: lookbackCutoff },
+      },
+      {
+        $setOnInsert: {
+          ownerId: user._id,
+          memberId: member._id,
+          memberLabel: member.name,
+          sourceMessage: "trend-alert",
+          adviceSummary: message,
+          symptoms: [metricKey],
+          remedies: [],
+        },
+      },
+      { upsert: true, new: false }
+    );
+    return { insight: prior, isNew: !prior };
+  }
+
   const existing = await AIInsight.findOne({
     ownerId: user._id,
     memberId: member._id,
     adviceSummary: message,
     createdAt: {
-      $gte: new Date(Date.now() - ALERT_LOOKBACK_WINDOW_MS),
+      $gte: lookbackCutoff,
     },
   });
 

@@ -4,7 +4,12 @@ import interventionEngine from "../services/interventions/interventionEngine.js"
 import closedLoopFeedbackService from "../services/interventions/closedLoopFeedbackService.js";
 import capacityDeficitService from "../services/capacity/capacityDeficitService.js";
 import { auditLoggerService } from "../services/diContainer.js";
-import { getUserRoles, isScopeAuthorized, resolveScopedQuery } from "../config/roles.js";
+import {
+  ROLE_RANK,
+  getHighestRoleRank,
+  isScopeAuthorized,
+  resolveScopedQuery,
+} from "../config/roles.js";
 import { sendError, sendSuccess } from "../utils/apiResponse.js";
 import { logger } from "../utils/logger.js";
 
@@ -28,8 +33,7 @@ export const listInterventions = async (req, res) => {
     if (status) filter.status = status;
     if (targetLevel) filter.targetLevel = targetLevel;
 
-    const roles = getUserRoles(req.user);
-    if (roles.every((r) => r === "asha_worker")) {
+    if (getHighestRoleRank(req.user) <= ROLE_RANK.asha_worker) {
       filter.assignedRoles = "asha_worker";
     }
 
@@ -131,6 +135,19 @@ export const submitPostInterventionFeedback = async (req, res) => {
         status: 403,
         code: "SCOPE_FORBIDDEN",
         message: "Feedback submission is outside your assigned jurisdiction.",
+      });
+    }
+
+    const actorRank = getHighestRoleRank(req.user);
+    if (
+      actorRank <= ROLE_RANK.facility_admin &&
+      !existingIntervention.assignedRoles?.includes("facility_admin") &&
+      ["district", "state", "national"].includes(existingIntervention.targetLevel)
+    ) {
+      return sendError(res, {
+        status: 403,
+        code: "FORBIDDEN",
+        message: "Your role is not authorized to submit feedback for district or higher-tier interventions.",
       });
     }
 

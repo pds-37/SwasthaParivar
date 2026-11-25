@@ -24,18 +24,33 @@ import reportStorageService from "../storage/reportStorageService.js";
 import { auditLoggerService } from "../diContainer.js";
 import { logger } from "../../utils/logger.js";
 
-export function buildAuthorizedMemberScopeQuery(userId, activeHouseholdId = null) {
-  if (activeHouseholdId) {
-    return {
-      householdId: activeHouseholdId,
-      profileStatus: { $ne: "archived" },
-    };
-  }
-
+export function buildAuthorizedMemberScopeQuery(userId) {
   return {
     $or: [{ user: userId }, { linkedUserId: userId }, { managedByUserId: userId }],
     profileStatus: { $ne: "archived" },
   };
+}
+
+export function isMemberExportableByUser(member, userId) {
+  if (!member) return false;
+  const uid = String(userId || "");
+  const isCreatorOrLinked =
+    String(member.user || "") === uid || String(member.linkedUserId || "") === uid;
+
+  // Never export another connected adult user's personal profile
+  if (member.linkedUserId && String(member.linkedUserId) !== uid) {
+    return false;
+  }
+
+  // Respect explicit "private" visibility unless requester created or is the linked subject
+  if (member.sharingPreferences?.visibility === "private" && !isCreatorOrLinked) {
+    return false;
+  }
+
+  return (
+    isCreatorOrLinked ||
+    String(member.managedByUserId || "") === uid
+  );
 }
 
 export function sanitizeUserForExport(user) {
@@ -80,13 +95,13 @@ export async function exportUserAccountData(userId) {
     return null;
   }
 
-  const activeHouseholdId = rawUser.activeHouseholdId || null;
-  const memberFilter = buildAuthorizedMemberScopeQuery(userId, activeHouseholdId);
-  const members = await FamilyMember.find(memberFilter).lean();
+  const memberFilter = buildAuthorizedMemberScopeQuery(userId);
+  const rawMembers = await FamilyMember.find(memberFilter).lean();
+  const members = rawMembers.filter((member) => isMemberExportableByUser(member, userId));
   const memberIds = members.map((member) => member._id);
 
-  const reportScope = activeHouseholdId
-    ? { $or: [{ householdId: activeHouseholdId }, { ownerId: userId, householdId: null }] }
+  const reportScope = memberIds.length
+    ? { $or: [{ ownerId: userId }, { memberId: { $in: memberIds } }] }
     : { ownerId: userId };
 
   const [
@@ -195,20 +210,33 @@ export async function deleteUserAccountData(userId) {
   const ownedHouseholds = await Household.find({ createdByUserId: userId }).select("_id").lean();
   const userReports = await Report.find({ ownerId: userId }).select("_id storageProvider storageKey").lean();
 
-  // Delete external object storage blobs safely before removing report metadata
+  const failedObjectKeys = [];
+  // Delete external object storage blobs cleanly before deleting Report metadata
   for (const rep of userReports) {
     try {
       await reportStorageService.deleteReportObject(rep);
     } catch (err) {
+      failedObjectKeys.push(String(rep._id));
       logger.warn({ reportId: String(rep._id), err: err.message }, "Object delete warning during account erasure");
     }
   }
 
+  try {
+    await auditLoggerService.logAction({
+      action: "ACCOUNT_DELETE_REQUESTED",
+      resourceType: "User",
+      resourceId: userId,
+      actorId: userId,
+      metadata: { reportCount: userReports.length, failedObjectDeletes: failedObjectKeys.length },
+    });
+  } catch {
+    // Non-fatal pre-erasure audit attempt
+  }
+
   await auditLoggerService.anonymizeUserLogs(userId);
 
+  // Delete clinical & subsidiary records first so failed partial runs never orphan PHI behind a deleted User/Session
   await Promise.all([
-    Session.deleteMany({ userId }),
-    ThreatScore.deleteOne({ userId }),
     SecurityEvent.updateMany({ userId }, { $set: { userId: null, ipAddress: "redacted" } }),
     PromptLog.updateMany({ userId }, { $set: { userId: null, ipAddress: "redacted" } }),
     MLPredictionAudit.updateMany({ userId }, { $set: { userId: null, patientId: "redacted" } }),
@@ -226,6 +254,11 @@ export async function deleteUserAccountData(userId) {
     }),
     HouseholdMembership.deleteMany({ userId }),
     FamilyMember.deleteMany(personalMemberFilter),
+  ]);
+
+  await Promise.all([
+    Session.deleteMany({ userId }),
+    ThreatScore.deleteOne({ userId }),
     User.deleteOne({ _id: userId }),
   ]);
 
@@ -233,11 +266,12 @@ export async function deleteUserAccountData(userId) {
     ownedHouseholds.map((household) => promoteNextHouseholdOwner(household._id, userId))
   );
 
-  return { deleted: true };
+  return { deleted: true, failedObjectDeletes: failedObjectKeys.length };
 }
 
 export default {
   buildAuthorizedMemberScopeQuery,
+  isMemberExportableByUser,
   sanitizeUserForExport,
   extractActiveHealthSnapshots,
   exportUserAccountData,

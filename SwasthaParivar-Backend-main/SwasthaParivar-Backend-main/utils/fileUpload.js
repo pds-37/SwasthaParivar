@@ -1,4 +1,4 @@
-import { createHmac, randomUUID } from "node:crypto";
+import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import path from "node:path";
 import { fileTypeFromBuffer } from "file-type";
 import appConfig from "../config/AppConfig.js";
@@ -34,6 +34,16 @@ export const buildSignedDownloadToken = (reportId, expiresAt) =>
     .update(`${reportId}:${expiresAt}`)
     .digest("hex");
 
-export const verifySignedDownloadToken = ({ reportId, expiresAt, token }) =>
-  buildSignedDownloadToken(reportId, expiresAt) === token;
+export const verifySignedDownloadToken = ({ reportId, expiresAt, token }) => {
+  if (typeof token !== "string" || !token) {
+    return false;
+  }
+  const expected = buildSignedDownloadToken(reportId, expiresAt);
+  const actualBuf = Buffer.from(token, "utf8");
+  const expectedBuf = Buffer.from(expected, "utf8");
+  if (actualBuf.length !== expectedBuf.length) {
+    return false;
+  }
+  return timingSafeEqual(actualBuf, expectedBuf);
+};
 

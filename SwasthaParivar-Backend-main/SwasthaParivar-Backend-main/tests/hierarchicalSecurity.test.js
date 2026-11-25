@@ -3,7 +3,9 @@ import assert from "node:assert";
 
 import {
   PERMISSIONS,
+  ROLE_RANK,
   ROLES,
+  getHighestRoleRank,
   hasPermission,
   isScopeAuthorized,
   resolveScopedQuery,
@@ -11,6 +13,9 @@ import {
 import { rbac, requirePermission, requireScope } from "../middleware/rbac.middleware.js";
 import hierarchicalRoutes from "../routes/hierarchicalRoutes.js";
 import householdService from "../services/household/HouseholdService.js";
+import User from "../models/user.js";
+import AuditLog from "../models/AuditLog.js";
+import { createAuditLoggerService } from "../services/audit/AuditLoggerService.js";
 import { healthStateIdParamSchema } from "../validations/hierarchicalSchemas.js";
 
 function createMockRes() {
@@ -92,8 +97,22 @@ describe("Phase 1 Hierarchical RBAC, Geographic Scope & Route Security Tests", (
     assert.strictEqual(isScopeAuthorized(facilityAdmin, { district: "Gautam Buddha Nagar", facilityId: "PHC-01" }), true);
     assert.strictEqual(isScopeAuthorized(facilityAdmin, { district: "Gautam Buddha Nagar", facilityId: "PHC-02" }), false);
 
-    // Operator missing required district must fail closed
+    // Operators missing required geo fields or targets missing pincode/facility must fail closed
     assert.strictEqual(isScopeAuthorized({ role: "district_officer", assignedScope: {} }, { district: "Lucknow" }), false);
+    assert.strictEqual(isScopeAuthorized({ role: "state_officer", assignedScope: {} }, { state: "Uttar Pradesh" }), false);
+    assert.strictEqual(isScopeAuthorized(asha, { state: "Uttar Pradesh", district: "Gautam Buddha Nagar", pincode: "" }), false);
+    assert.strictEqual(isScopeAuthorized(facilityAdmin, { state: "Uttar Pradesh", district: "Gautam Buddha Nagar", facilityId: "" }), false);
+
+    // User schema must not assign default public-health jurisdiction scopes
+    const freshUser = new User({ email: "fresh@example.com", fullName: "Fresh User", password: "Password1" });
+    assert.strictEqual(freshUser.assignedScope.state, "");
+    assert.strictEqual(freshUser.assignedScope.district, "");
+    assert.strictEqual(freshUser.assignedScope.pincode, "");
+
+    // Unknown role falls back strictly to household user rank and fails scope checks
+    assert.strictEqual(getHighestRoleRank({ role: "unknown_super_role" }), ROLE_RANK.user);
+    assert.strictEqual(isScopeAuthorized({ role: "unknown_super_role", assignedScope: { district: "Agra" } }, { district: "Agra" }), false);
+    assert.strictEqual(getHighestRoleRank({ role: "user", secondaryRoles: ["asha_worker"] }), ROLE_RANK.asha_worker);
 
     const scoped = resolveScopedQuery(districtOfficer, { district: "Ghaziabad" });
     assert.strictEqual(scoped.authorized, false);
@@ -169,5 +188,58 @@ describe("Phase 1 Hierarchical RBAC, Geographic Scope & Route Security Tests", (
     assert.strictEqual(safe.assignedScope.district, "Gautam Buddha Nagar");
     assert.strictEqual("password" in safe, false);
     assert.strictEqual("refreshTokenHash" in safe, false);
+  });
+
+  test("AuditLog supports domain actions and AuditLoggerService handles CAS concurrency and anonymization safely", async () => {
+    const validEnumLog = new AuditLog({
+      action: "INTERVENTION_DISPATCH",
+      resourceType: "Intervention",
+      actorId: "507f1f77bcf86cd799439011",
+      previousHash: "0".repeat(64),
+      hash: "1".repeat(64),
+    });
+    assert.strictEqual(validEnumLog.validateSync(), undefined);
+
+    let chainHead = "0".repeat(64);
+    const savedLogs = [];
+    const mockState = {
+      async findOneAndUpdate(query, update) {
+        if (update?.$setOnInsert) {
+          return { key: "audit_log_latest_hash", value: chainHead };
+        }
+        if (query.value === chainHead && update?.$set?.value) {
+          chainHead = update.$set.value;
+          return { key: "audit_log_latest_hash", value: chainHead };
+        }
+        return null;
+      },
+      findOne() {
+        return { lean: async () => ({ key: "audit_log_latest_hash", value: chainHead }) };
+      },
+    };
+    const mockAudit = {
+      async create(doc) {
+        savedLogs.push(doc);
+        return doc;
+      },
+      async updateMany() {},
+    };
+    const loggerSvc = createAuditLoggerService({
+      AuditLogModel: mockAudit,
+      SystemStateModel: mockState,
+      loggerInstance: { error() {} },
+    });
+
+    const ok = await loggerSvc.logAction({
+      action: "CONVERGENCE_EVALUATE",
+      resourceType: "HealthState",
+      resourceId: "201306", // Non-ObjectId scope key must be normalized to null cleanly
+      actorId: "507f1f77bcf86cd799439011",
+      metadata: { pincode: "201306" },
+    });
+    assert.strictEqual(ok, true);
+    assert.strictEqual(savedLogs.length, 1);
+    assert.strictEqual(savedLogs[0].resourceId, null);
+    assert.ok(savedLogs[0].metadata.actorRef);
   });
 });

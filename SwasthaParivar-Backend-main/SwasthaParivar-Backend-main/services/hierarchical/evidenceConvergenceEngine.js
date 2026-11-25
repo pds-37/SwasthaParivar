@@ -13,6 +13,10 @@ import {
 import { normalizeGeoToken } from "../../config/roles.js";
 import { logger } from "../../utils/logger.js";
 
+function escapeRegex(value = "") {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 /**
  * EvidenceConvergenceEngine:
  * Evaluates spatial and temporal relationships between health signals while enforcing
@@ -104,14 +108,16 @@ export async function ingestEvidenceSignal({
   provenance = {},
 }) {
   const safeScope = {
-    pincode: String(spatialScope.pincode || "201306").trim(),
-    ward: String(spatialScope.ward || "Sector 1").trim(),
-    district: String(spatialScope.district || "Gautam Buddha Nagar").trim(),
-    state: String(spatialScope.state || "Uttar Pradesh").trim(),
+    pincode: String(spatialScope?.pincode || "").trim(),
+    ward: String(spatialScope?.ward || "").trim(),
+    district: String(spatialScope?.district || "").trim(),
+    state: String(spatialScope?.state || "").trim(),
     coordinates:
       sourceType === "household"
-        ? [77.4977, 28.4744]
-        : spatialScope.coordinates || [77.4977, 28.4744],
+        ? []
+        : Array.isArray(spatialScope?.coordinates)
+          ? spatialScope.coordinates
+          : [],
   };
 
   if (!isValidGeographicScope(safeScope)) {
@@ -172,9 +178,9 @@ export async function ingestEvidenceSignal({
 }
 
 export async function evaluateCommunityConvergence({
-  state = "Uttar Pradesh",
-  pincode = "201306",
-  district = "Gautam Buddha Nagar",
+  state = "",
+  pincode = "",
+  district = "",
   windowHours = 72,
 }) {
   if (!isValidGeographicScope({ pincode, district })) {
@@ -245,7 +251,7 @@ export async function evaluateCommunityConvergence({
     const existingState = await HealthState.findOne({
       level: "community",
       "spatialScope.pincode": String(pincode).trim(),
-      "spatialScope.district": district,
+      "spatialScope.district": new RegExp(`^${escapeRegex(String(district).trim())}$`, "i"),
       category,
       stateStatus: { $in: ["ACTIVE", "MAINTAINED", "ESCALATED"] },
     });
@@ -315,20 +321,21 @@ export async function processHouseholdVitalTelemetry({
 
   const normalizedMetrics = normalizeVitalMetrics(snapshot);
   const trends = buildHealthTrends(member);
-  const category = classifyClinicalCategory(normalizedMetrics, []);
-  const severityScore = computeSeverityScore(normalizedMetrics, [], trends.flags);
+  const memberAge = member?.age ?? null;
+  const category = classifyClinicalCategory(normalizedMetrics, [], { age: memberAge });
+  const severityScore = computeSeverityScore(normalizedMetrics, [], trends.flags, { age: memberAge });
   const isAnomalous = severityScore >= 0.3 || trends.flags.length > 0;
 
   const spatialScope = {
-    state: household?.location?.state || "Uttar Pradesh",
-    district: household?.location?.district || "Gautam Buddha Nagar",
-    pincode: household?.location?.pincode || "201306",
-    ward: household?.location?.ward || "Sector 1",
+    state: String(household?.location?.state || "").trim(),
+    district: String(household?.location?.district || "").trim(),
+    pincode: String(household?.location?.pincode || "").trim(),
+    ward: String(household?.location?.ward || "").trim(),
   };
 
   if (!isValidGeographicScope(spatialScope)) {
-    logger.warn("Skipped hierarchical telemetry emission due to incomplete household spatialScope");
-    return { status: "SKIPPED", reason: "INVALID_SCOPE" };
+    logger.warn("Skipped hierarchical telemetry emission due to incomplete or unlocated household spatialScope");
+    return { status: "SKIPPED", reason: "UNLOCATED_HOUSEHOLD" };
   }
 
   const pseudonymousId = createPseudonymousNodeId(
@@ -410,6 +417,7 @@ export async function processHouseholdVitalTelemetry({
         metadata: {
           ingestionSource: snapshot.source || "manual",
           dedupKey,
+          age: memberAge,
         },
       });
 

@@ -5,6 +5,8 @@ import EvidenceSignal from "../models/EvidenceSignal.js";
 import HealthState from "../models/HealthState.js";
 import Household from "../models/householdmodel.js";
 import User from "../models/user.js";
+import HouseholdService from "../services/household/HouseholdService.js";
+import { buildHealthTrends } from "../services/health/healthTrendService.js";
 import memberHealthService from "../services/health/MemberHealthService.js";
 import familyMemberService from "../services/member/FamilyMemberService.js";
 import {
@@ -261,6 +263,49 @@ describe("Phase 2 Individual-to-Hierarchical Privacy & Convergence Pipeline Test
       assert.strictEqual(saveRes.data.member.health.spO2[0].value, 91);
       assert.strictEqual(saveRes.data.member.health.spO2[0].source, "ble_device");
       assert.strictEqual(saveRes.data.telemetryStatus, "FAILED_ISOLATED");
+
+      // 3. Audit clinical safety, newest-365 retention, unlocated household skip, and spO2 support
+      assert.ok(HouseholdService.buildEmptyHealth().spO2);
+
+      // Pediatric weight (<25 kg) for a child must NOT trigger METABOLIC_CHRONIC false positive
+      assert.strictEqual(classifyClinicalCategory({ weight: 14 }, [], { age: 4 }), "GENERAL_STABLE");
+      assert.ok(computeSeverityScore({ weight: 14 }, [], [], { age: 4 }) < 0.3);
+      // Isolated severe hypoxia, crisis BP, hypoglycemia, bradycardia must hit CRITICAL (>= 0.75)
+      assert.strictEqual(getSeverityBand(computeSeverityScore({ spO2: 88 })), "CRITICAL");
+      assert.strictEqual(getSeverityBand(computeSeverityScore({ bloodPressure: "190/110" })), "CRITICAL");
+      assert.strictEqual(getSeverityBand(computeSeverityScore({ bloodSugar: 45 })), "CRITICAL");
+      assert.strictEqual(getSeverityBand(computeSeverityScore({ heartRate: 38 })), "CRITICAL");
+
+      // Hypotension & bradycardia flagged in healthTrendService
+      const trendCheck = buildHealthTrends({
+        health: {
+          bloodPressure: [{ value: "82/54", date: "2026-11-25T10:00:00.000Z" }],
+          heartRate: [{ value: 42, date: "2026-11-25T10:00:00.000Z" }],
+        },
+      });
+      assert.ok(trendCheck.flags.some((f) => f.metric === "bloodPressure" && f.severity === "high"));
+      assert.ok(trendCheck.flags.some((f) => f.metric === "heartRate" && f.severity === "moderate"));
+
+      // Household defaults empty geo and unlocated household telemetry skips cleanly
+      const unlocatedHousehold = new Household({ name: "No Geo", createdByUserId: "507f1f77bcf86cd799439011" });
+      assert.strictEqual(unlocatedHousehold.location.pincode, "");
+      const skippedRes = await processHouseholdVitalTelemetry({
+        member: { _id: "507f1f77bcf86cd799439020", health: {} },
+        household: unlocatedHousehold,
+        snapshot: { date: "2026-11-25T10:00:00.000Z", spO2: 85 },
+      });
+      assert.deepStrictEqual(skippedRes, { status: "SKIPPED", reason: "UNLOCATED_HOUSEHOLD" });
+
+      // sanitizeHealthPayload retains latest 365 sorted observations instead of truncating newest entries
+      const manyReadings = Array.from({ length: 370 }, (_, idx) => ({
+        value: 70 + (idx % 20),
+        date: new Date(Date.UTC(2025, 0, 1) + idx * 24 * 60 * 60 * 1000).toISOString(),
+        source: "manual",
+      }));
+      const trimmed = familyMemberService.sanitizeHealthPayload({ heartRate: manyReadings }).data.heartRate;
+      assert.strictEqual(trimmed.length, 365);
+      assert.strictEqual(trimmed[0].date, manyReadings[5].date);
+      assert.strictEqual(trimmed[364].date, manyReadings[369].date);
     } finally {
       EvidenceSignal.findOne = origFindOne;
       EvidenceSignal.create = origCreateSignal;

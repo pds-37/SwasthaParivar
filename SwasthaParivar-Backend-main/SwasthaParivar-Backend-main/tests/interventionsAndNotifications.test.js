@@ -241,12 +241,16 @@ describe("Phase 4, 5 & 6 Role Reconciliation, Severity Labels & Push Notificatio
     }
   });
 
-  test("Reminder scheduler modules are consolidated to a single authoritative implementation", () => {
+  test("Reminder scheduler modules are consolidated and schedule explicitly in Asia/Kolkata IST", () => {
     assert.strictEqual(cronStart, shimStart);
     assert.strictEqual(cronComputeNext, shimComputeNext);
 
     const base = new Date("2026-11-25T08:00:00.000Z");
     const nextDaily = cronComputeNext(base, "daily");
     assert.strictEqual(nextDaily.getDate(), new Date("2026-11-26T08:00:00.000Z").getDate());
+
+    // 09:00 IST must always compute to 03:30 UTC regardless of process OS timezone
+    const timedDaily = cronComputeNext(new Date("2026-11-25T10:00:00.000Z"), "daily", { time: "09:00" });
+    assert.strictEqual(timedDaily.toISOString(), "2026-11-26T03:30:00.000Z");
   });
 });

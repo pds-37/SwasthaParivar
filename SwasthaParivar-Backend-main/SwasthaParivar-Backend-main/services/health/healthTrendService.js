@@ -102,6 +102,12 @@ function buildFlags(trends = {}) {
       severity: "high",
       message: `Latest BP ${bp.latest} is in a very high range.`,
     });
+  } else if (bp?.systolic < 90) {
+    flags.push({
+      metric: "bloodPressure",
+      severity: "high",
+      message: `Latest BP ${bp.latest} is dangerously low (hypotension).`,
+    });
   } else if (bp?.systolic >= 140 || bp?.diastolic >= 90) {
     flags.push({
       metric: "bloodPressure",
@@ -113,16 +119,19 @@ function buildFlags(trends = {}) {
   if (trends.bloodSugar?.latest >= 200) {
     flags.push({
       metric: "bloodSugar",
-      severity: "moderate",
+      severity: trends.bloodSugar.latest >= 350 ? "high" : "moderate",
       message: `Latest blood sugar ${trends.bloodSugar.latest} is high.`,
     });
   }
 
-  if (trends.bloodSugar?.latest < 70) {
+  if (trends.bloodSugar?.latest !== undefined && trends.bloodSugar.latest < 70) {
     flags.push({
       metric: "bloodSugar",
       severity: "high",
-      message: `Latest blood sugar ${trends.bloodSugar.latest} is low.`,
+      message:
+        trends.bloodSugar.latest < 54
+          ? `Latest blood sugar ${trends.bloodSugar.latest} mg/dL is critically low (Level 2 hypoglycemia).`
+          : `Latest blood sugar ${trends.bloodSugar.latest} is low.`,
     });
   }
 
@@ -137,8 +146,14 @@ function buildFlags(trends = {}) {
   if (trends.heartRate?.latest >= 120) {
     flags.push({
       metric: "heartRate",
-      severity: "moderate",
+      severity: trends.heartRate.latest >= 150 ? "high" : "moderate",
       message: `Latest heart rate ${trends.heartRate.latest} is elevated.`,
+    });
+  } else if (trends.heartRate?.latest !== undefined && trends.heartRate.latest < 50) {
+    flags.push({
+      metric: "heartRate",
+      severity: trends.heartRate.latest < 40 ? "high" : "moderate",
+      message: `Latest heart rate ${trends.heartRate.latest} bpm is abnormally low (bradycardia).`,
     });
   }
 
@@ -156,12 +171,16 @@ function buildFlags(trends = {}) {
     });
   }
 
-  if (trends.weight?.delta !== null && trends.weight?.delta !== undefined && Math.abs(trends.weight.delta) >= 5) {
-    flags.push({
-      metric: "weight",
-      severity: "moderate",
-      message: `Weight shifted by ${trends.weight.delta > 0 ? "+" : ""}${trends.weight.delta} kg compared with baseline.`,
-    });
+  if (trends.weight?.delta !== null && trends.weight?.delta !== undefined) {
+    const baseline = Number(trends.weight.baseline || 0);
+    const pctShift = baseline > 0 ? Math.abs(trends.weight.delta) / baseline : 0;
+    if ((baseline > 0 && pctShift >= 0.05 && Math.abs(trends.weight.delta) >= 2) || Math.abs(trends.weight.delta) >= 5) {
+      flags.push({
+        metric: "weight",
+        severity: "moderate",
+        message: `Weight shifted by ${trends.weight.delta > 0 ? "+" : ""}${trends.weight.delta} kg compared with baseline.`,
+      });
+    }
   }
 
   return flags;

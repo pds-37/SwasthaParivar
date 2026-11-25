@@ -19,6 +19,7 @@ const HEALTH_METRICS = [
 
 const ACTIVE_PROFILE_FILTER = { $ne: "archived" };
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+const IST_OFFSET_MS = 330 * 60 * 1000;
 
 const toDayKey = (value) => {
   const date = new Date(value);
@@ -26,7 +27,15 @@ const toDayKey = (value) => {
     return null;
   }
 
-  return date.toISOString().slice(0, 10);
+  return new Date(date.getTime() + IST_OFFSET_MS).toISOString().slice(0, 10);
+};
+
+const getCurrentIstWeekKey = (now = new Date()) => {
+  const ist = new Date(now.getTime() + IST_OFFSET_MS);
+  const startOfYear = new Date(Date.UTC(ist.getUTCFullYear(), 0, 1));
+  const dayOfYear = Math.floor((ist - startOfYear) / (24 * 60 * 60 * 1000));
+  const weekNum = Math.ceil((dayOfYear + startOfYear.getUTCDay() + 1) / 7);
+  return `${ist.getUTCFullYear()}-W${String(weekNum).padStart(2, "0")}`;
 };
 
 const collectWeeklyHealthDays = (member, weekAgo) => {
@@ -131,20 +140,36 @@ async function runWeeklyDigest() {
   logger.info({ route: "weekly-digest" }, "Weekly digest run started");
 
   try {
-    const users = await User.find({}).select("email pushSubscriptions preferences activeHouseholdId");
+    const weekKey = getCurrentIstWeekKey();
+    const users = await User.find({
+      "preferences.notificationsEnabled": { $ne: false },
+      "preferences.weeklyDigest": { $ne: false },
+      "preferences.lastWeeklyDigestKey": { $ne: weekKey },
+    }).select("email pushSubscriptions preferences activeHouseholdId");
 
     for (const user of users) {
       try {
-        if (user?.preferences?.notificationsEnabled === false || user?.preferences?.weeklyDigest === false) {
-          continue;
-        }
-
         const digest = await generateDigest(user);
         if (!digest) {
           continue;
         }
 
-        await Promise.allSettled([
+        // Atomic cross-instance claim per user per week
+        const claimed = await User.findOneAndUpdate(
+          {
+            _id: user._id,
+            "preferences.lastWeeklyDigestKey": { $ne: weekKey },
+          },
+          {
+            $set: { "preferences.lastWeeklyDigestKey": weekKey },
+          },
+          { new: true }
+        );
+        if (!claimed) {
+          continue;
+        }
+
+        const [pushRes, emailRes] = await Promise.allSettled([
           sendPush(user, "SwasthaParivar - Weekly Health Digest", digest.split("\n")[0], { url: "/dashboard" }),
           sendEmail({
             to: user.email,
@@ -153,6 +178,12 @@ async function runWeeklyDigest() {
             html: `<pre style="font-family:inherit;white-space:pre-wrap">${digest}</pre>`,
           }),
         ]);
+        if (emailRes.status === "rejected") {
+          logger.warn({ route: "weekly-digest", userId: String(user._id), err: emailRes.reason?.message }, "Weekly digest email failed");
+        }
+        if (pushRes.status === "rejected") {
+          logger.warn({ route: "weekly-digest", userId: String(user._id), err: pushRes.reason?.message }, "Weekly digest push failed");
+        }
       } catch (error) {
         logger.error({
           route: "weekly-digest",

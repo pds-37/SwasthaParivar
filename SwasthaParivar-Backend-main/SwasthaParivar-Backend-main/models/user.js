@@ -97,9 +97,9 @@ const userSchema = new mongoose.Schema({
     },
   ],
   assignedScope: {
-    state: { type: String, default: "Uttar Pradesh", trim: true },
-    district: { type: String, default: "Gautam Buddha Nagar", trim: true },
-    pincode: { type: String, default: "201306", trim: true },
+    state: { type: String, default: "", trim: true },
+    district: { type: String, default: "", trim: true },
+    pincode: { type: String, default: "", trim: true },
     facilityId: { type: String, default: "", trim: true },
   },
   referralCode: {

@@ -167,7 +167,7 @@ export function isScopeAuthorized(user, targetScope = {}) {
   }
 
   const assigned = user.assignedScope || {};
-  const userState = normalizeGeoToken(assigned.state || "Uttar Pradesh");
+  const userState = normalizeGeoToken(assigned.state);
   const userDistrict = normalizeGeoToken(assigned.district);
   const userPincode = normalizeGeoToken(assigned.pincode);
   const userFacilityId = normalizeGeoToken(assigned.facilityId);
@@ -184,23 +184,27 @@ export function isScopeAuthorized(user, targetScope = {}) {
 
   if (roles.includes("district_officer")) {
     if (!userDistrict) return false;
+    if (reqState && !userState) return false;
     if (reqState && userState && reqState !== userState) return false;
     return !reqDistrict || reqDistrict === userDistrict;
   }
 
   if (roles.includes("facility_admin")) {
     if (!userDistrict) return false;
+    if (reqState && !userState) return false;
     if (reqState && userState && reqState !== userState) return false;
     if (reqDistrict && reqDistrict !== userDistrict) return false;
-    if (userFacilityId && reqFacilityId && reqFacilityId !== userFacilityId) return false;
+    if (userFacilityId && (!reqFacilityId || reqFacilityId !== userFacilityId)) return false;
     return true;
   }
 
   if (roles.includes("asha_worker")) {
     if (!userDistrict || !userPincode) return false;
+    if (reqState && !userState) return false;
     if (reqState && userState && reqState !== userState) return false;
     if (reqDistrict && reqDistrict !== userDistrict) return false;
-    return !reqPincode || reqPincode === userPincode;
+    if (!reqPincode) return false;
+    return reqPincode === userPincode;
   }
 
   return false;
@@ -219,14 +223,22 @@ export function resolveScopedQuery(user, requested = {}) {
       district: requested.district || "",
       pincode: requested.pincode || "",
       state: requested.state || "",
+      facilityId: requested.facilityId || "",
     };
   }
 
+  const isStateOnly = roles.includes("state_officer");
+  const isDistrictOrHigher = isStateOnly || roles.includes("district_officer");
+  const isAshaOnly = getHighestRoleRank(user) <= ROLE_RANK.asha_worker && roles.includes("asha_worker");
+
   const target = {
-    state: requested.state || assigned.state || "Uttar Pradesh",
-    district: requested.district || assigned.district || "",
-    pincode: requested.pincode || (roles.includes("asha_worker") ? assigned.pincode : "") || "",
-    facilityId: requested.facilityId || "",
+    state: requested.state || assigned.state || "",
+    district: isStateOnly ? requested.district || assigned.district || "" : requested.district || assigned.district || "",
+    pincode: isAshaOnly ? requested.pincode || assigned.pincode || "" : requested.pincode || "",
+    facilityId:
+      roles.includes("facility_admin") && !isDistrictOrHigher
+        ? requested.facilityId || assigned.facilityId || ""
+        : requested.facilityId || "",
   };
 
   if (!isScopeAuthorized(user, target)) {
@@ -235,8 +247,12 @@ export function resolveScopedQuery(user, requested = {}) {
 
   return {
     authorized: true,
-    district: roles.includes("state_officer") ? requested.district || "" : assigned.district || "",
-    pincode: roles.includes("asha_worker") ? assigned.pincode : requested.pincode || "",
-    state: assigned.state || "Uttar Pradesh",
+    district: isStateOnly ? requested.district || "" : assigned.district || "",
+    pincode: isAshaOnly ? assigned.pincode || "" : requested.pincode || "",
+    state: assigned.state || "",
+    facilityId:
+      roles.includes("facility_admin") && !isDistrictOrHigher
+        ? assigned.facilityId || ""
+        : requested.facilityId || "",
   };
 }

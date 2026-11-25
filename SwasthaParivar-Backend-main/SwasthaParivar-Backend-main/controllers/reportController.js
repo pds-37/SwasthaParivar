@@ -170,23 +170,34 @@ export const uploadReport = async (req, res) => {
       contentType: result.mimeType,
     });
 
-    const report = await Report.create({
-      ownerId: req.userId,
-      householdId: householdContext?.household?._id || null,
-      memberId: req.body.memberId,
-      reportType: req.body.reportType,
-      notes: req.body.notes || "",
-      aiSummary: req.body.aiSummary || "",
-      originalName: req.file.originalname,
-      storedFileName,
-      mimeType: result.mimeType,
-      size: req.file.size,
-      storageProvider: storageResult.storageProvider,
-      storageKey: storageResult.storageKey,
-      checksumSha256: storageResult.checksumSha256,
-      encryptedAtRest: storageResult.encryptedAtRest,
-      ...(storageResult.fileBuffer ? { fileBuffer: storageResult.fileBuffer } : {}),
-    });
+    let report;
+    try {
+      report = await Report.create({
+        ownerId: req.userId,
+        householdId: householdContext?.household?._id || null,
+        memberId: req.body.memberId,
+        reportType: req.body.reportType,
+        notes: req.body.notes || "",
+        aiSummary: req.body.aiSummary || "",
+        originalName: req.file.originalname,
+        storedFileName,
+        mimeType: result.mimeType,
+        size: req.file.size,
+        storageProvider: storageResult.storageProvider,
+        storageKey: storageResult.storageKey,
+        checksumSha256: storageResult.checksumSha256,
+        encryptedAtRest: storageResult.encryptedAtRest,
+        ...(storageResult.fileBuffer ? { fileBuffer: storageResult.fileBuffer } : {}),
+      });
+    } catch (dbError) {
+      await reportStorageService
+        .deleteReportObject({
+          storageProvider: storageResult.storageProvider,
+          storageKey: storageResult.storageKey,
+        })
+        .catch(() => {});
+      throw dbError;
+    }
 
     return sendSuccess(res, {
       status: 201,
@@ -219,6 +230,21 @@ export const analyzeReport = async (req, res) => {
         code: "REPORT_NOT_FOUND",
         message: "Report not found",
       });
+    }
+
+    if (
+      req.query.presigned === "1" &&
+      report.storageProvider === "s3_r2" &&
+      report.storageKey &&
+      reportStorageService.isObjectStorageConfigured()
+    ) {
+      const presignedUrl = reportStorageService.buildPresignedGetUrl({
+        key: report.storageKey,
+        expiresInSeconds: 180,
+      });
+      if (presignedUrl) {
+        return res.redirect(302, presignedUrl);
+      }
     }
 
     const fileBuffer = await reportStorageService.readReportBuffer(report);
@@ -320,6 +346,21 @@ export const downloadReport = async (req, res) => {
         code: "SIGNED_URL_INVALID",
         message: "Signed URL is invalid",
       });
+    }
+
+    if (
+      req.query.presigned === "1" &&
+      report.storageProvider === "s3_r2" &&
+      report.storageKey &&
+      reportStorageService.isObjectStorageConfigured()
+    ) {
+      const presignedUrl = reportStorageService.buildPresignedGetUrl({
+        key: report.storageKey,
+        expiresInSeconds: 180,
+      });
+      if (presignedUrl) {
+        return res.redirect(302, presignedUrl);
+      }
     }
 
     const fileBuffer = await reportStorageService.readReportBuffer(report);
