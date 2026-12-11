@@ -7,9 +7,10 @@ const metricEntrySchema = new mongoose.Schema({
   date: { type: String, required: true },
   source: {
     type: String,
-    enum: ["manual", "ble_device", "ble_simulated"],
+    enum: ["manual", "ble_device", "ble_simulated", "health_connect", "healthkit", "fitbit"],
     default: "manual",
   },
+  externalId: { type: String, trim: true, maxlength: 80, default: undefined },
 }, { _id: false });
 
 const healthSchema = new mongoose.Schema({

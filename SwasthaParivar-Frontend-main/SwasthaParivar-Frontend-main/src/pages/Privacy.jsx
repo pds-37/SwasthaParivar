@@ -52,6 +52,29 @@ const Privacy = () => {
           </section>
 
           <section className="legal-section">
+            <h2 className="text-h4">Health Connect and Apple Health</h2>
+            <p>
+              If you choose to connect a mobile health app, SwasthaParivar requests read-only access
+              to steps, heart rate, sleep, and weight. You approve these data types in Android Health
+              Connect or Apple Health, and choose the family member whose record receives the import.
+              The mobile app imports up to 30 days of available data when you connect or sync; it may
+              refresh when you open Health records. Availability and timing depend on the source app
+              and your phone. SwasthaParivar does not write data back to these health services.
+            </p>
+            <p>
+              Imported readings are stored with the member&apos;s health records and may be included
+              when you use related dashboard, report, or AI features. Disconnecting stops future
+              imports but does not remove readings already saved to SwasthaParivar. You can manage
+              phone permissions in system settings or request account deletion in the app.
+            </p>
+            <p>
+              SwasthaParivar uses information received from Health Connect in line with the Health
+              Connect Permissions policy, including its Limited Use requirements. Connected health
+              data is not used for advertising.
+            </p>
+          </section>
+
+          <section className="legal-section">
             <h2 className="text-h4">AI and uploaded health reports</h2>
             <p>
               If you upload reports or ask AI care questions, the content may be processed by

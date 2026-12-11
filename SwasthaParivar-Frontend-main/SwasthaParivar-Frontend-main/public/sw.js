@@ -1,4 +1,4 @@
-const CACHE_NAME = "sp-v4";
+const CACHE_NAME = "sp-v5";
 const STATIC_ASSETS = [
   "/manifest.json",
   "/swastha_parivar_fast.svg",
@@ -61,6 +61,8 @@ self.addEventListener("fetch", (event) => {
       event.request.url.includes("/api/ai/") ||
       event.request.url.includes("/auth/refresh") ||
       event.request.url.includes("/api/account/") ||
+      event.request.url.includes("/api/health/") ||
+      event.request.url.includes("/api/members/") ||
       event.request.url.includes("/api/hierarchical/")
     ) {
       return;

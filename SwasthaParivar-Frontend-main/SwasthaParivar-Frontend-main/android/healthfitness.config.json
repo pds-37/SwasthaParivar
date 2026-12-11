@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "STEPS": "Read",
+    "HEART_RATE": "Read",
+    "SLEEP": "Read",
+    "WEIGHT": "Read"
+  },
+  "disableBackgroundJobs": true,
+  "disableReadHealthDataHistory": true,
+  "privacyPolicyUrl": "https://swastha-parivar-ten.vercel.app/privacy",
+  "backgroundNotificationTitle": "Swastha Parivar health sync",
+  "backgroundNotificationDescription": "Syncing health data you chose to share."
+}

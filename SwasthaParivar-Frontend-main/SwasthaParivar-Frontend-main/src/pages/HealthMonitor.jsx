@@ -1,12 +1,19 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Activity, Bluetooth, Heart, Moon, Plus, Scale, Syringe, Waves, Wind, Footprints } from "lucide-react";
+import { Activity, Bluetooth, CloudDownload, Heart, Moon, Plus, RefreshCw, Scale, Syringe, Unplug, Waves, Wind, Footprints } from "lucide-react";
 
 import api from "../lib/api";
 import BleDeviceModal from "../components/BleDeviceModal";
 import RecordTimeline from "../components/records/RecordTimeline";
 import { showUnlockedBadges } from "../lib/badges";
 import notify from "../lib/notify";
+import {
+  getNativeHealthProvider,
+  isNativeHealthAvailable,
+  requestNativeHealthPermissions,
+  revokeNativeHealthAccess,
+  syncNativeHealthData,
+} from "../lib/healthDataSync";
 import { Button, EmptyState, Input, Modal, Select, Skeleton } from "../components/ui";
 import { useFamilyStore } from "../store/family-store";
 import "./HealthMonitor.css";
@@ -43,6 +50,10 @@ const HealthMonitor = () => {
   const [formValues, setFormValues] = useState(getDefaultValues());
   const [readingSource, setReadingSource] = useState("manual");
   const [bleDeviceLabel, setBleDeviceLabel] = useState(null);
+  const [healthConnection, setHealthConnection] = useState(null);
+  const [healthSyncing, setHealthSyncing] = useState(false);
+  const autoSyncMemberRef = useRef("");
+  const healthSyncLockRef = useRef(false);
 
   const availableMembers = useMemo(() => {
     const combined = [];
@@ -108,6 +119,22 @@ const HealthMonitor = () => {
     return () => {
       cancelled = true;
     };
+  }, [selectedId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!selectedId) {
+      setHealthConnection(null);
+      return undefined;
+    }
+    api.get(`/health/${selectedId}/connection`)
+      .then((connection) => {
+        if (!cancelled) setHealthConnection(connection || null);
+      })
+      .catch(() => {
+        if (!cancelled) setHealthConnection(null);
+      });
+    return () => { cancelled = true; };
   }, [selectedId]);
 
   useEffect(() => {
@@ -208,6 +235,85 @@ const HealthMonitor = () => {
     }
   };
 
+  const syncHealthApps = useCallback(async ({ quiet = false } = {}) => {
+    if (!selectedId || healthSyncLockRef.current) return;
+    if (!isNativeHealthAvailable()) {
+      notify.error("Health app sync needs the Android or iPhone app. It is not available in a browser.");
+      return;
+    }
+    healthSyncLockRef.current = true;
+    setHealthSyncing(true);
+    try {
+      const { provider, readings } = await syncNativeHealthData();
+      const response = await api.post(`/health/${selectedId}/import`, { provider, readings });
+      setMember(response?.member || member);
+      setRecords(Array.isArray(response?.records) ? response.records : records);
+      setHealthConnection({ provider, status: "connected", lastSyncedAt: response?.lastSyncedAt });
+      if (!quiet) {
+        notify.success(
+          readings.length
+            ? `Synced ${response?.imported || 0} new readings; updated ${response?.updated || 0}; ${response?.alreadyPresent || 0} were unchanged.`
+            : "Connected health apps have no supported readings for the last 30 days yet."
+        );
+      }
+    } catch (error) {
+      if (!quiet) notify.error(error.message || "Could not sync health app data");
+      setHealthConnection((current) => current ? { ...current, status: "error" } : current);
+      return null;
+    } finally {
+      healthSyncLockRef.current = false;
+      setHealthSyncing(false);
+    }
+  }, [member, records, selectedId]);
+
+  const handleConnectHealthApps = async () => {
+    if (!isNativeHealthAvailable()) {
+      notify.error("Install the Swastha Parivar mobile app to connect Health Connect or Apple Health.");
+      return;
+    }
+    const selectedMemberName = member?.name || "this family member";
+    const confirmed = window.confirm(
+      `This device's steps, heart rate, sleep, and weight data will be imported into ${selectedMemberName}'s health record. Continue only if the data in this phone's health app belongs to them. These readings may also be used in Swastha Parivar features you choose, such as reports or AI guidance.`
+    );
+    if (!confirmed) return;
+    try {
+      await requestNativeHealthPermissions();
+      const provider = getNativeHealthProvider();
+      autoSyncMemberRef.current = selectedId;
+      const connection = await api.put(`/health/${selectedId}/connection`, { provider, status: "connected" });
+      setHealthConnection(connection || { provider, status: "connected" });
+      await syncHealthApps();
+    } catch (error) {
+      notify.error(error.message || "Could not connect health apps");
+    }
+  };
+
+  const handleDisconnectHealthApps = async () => {
+    try {
+      const provider = getNativeHealthProvider();
+      await revokeNativeHealthAccess();
+      const connection = await api.put(`/health/${selectedId}/connection`, { provider, status: "revoked" });
+      setHealthConnection(connection || { provider, status: "revoked" });
+      notify.success(
+        provider === "healthkit"
+          ? "Sync stopped. To revoke phone-level access too, remove Swastha Parivar in Apple Health settings. Existing records remain saved."
+          : "Health app sync disconnected. Previously imported readings remain in your records."
+      );
+    } catch (error) {
+      notify.error(error.message || "Could not disconnect health apps");
+    }
+  };
+
+  useEffect(() => {
+    const connection = healthConnection;
+    if (!isNativeHealthAvailable() || !selectedId || connection?.status !== "connected") return;
+    const lastSync = connection.lastSyncedAt ? new Date(connection.lastSyncedAt).getTime() : 0;
+    const isStale = !lastSync || Date.now() - lastSync > 6 * 60 * 60 * 1000;
+    if (!isStale || autoSyncMemberRef.current === selectedId) return;
+    autoSyncMemberRef.current = selectedId;
+    syncHealthApps({ quiet: true });
+  }, [healthConnection, selectedId, syncHealthApps]);
+
   if (loading) {
     return (
       <div className="health-page">
@@ -258,6 +364,22 @@ const HealthMonitor = () => {
             >
               Sync device
             </Button>
+            <Button
+              variant="secondary"
+              leftIcon={healthSyncing ? <RefreshCw size={17} className="health-sync-spin" /> : <CloudDownload size={17} />}
+              onClick={healthConnection?.status === "connected" ? () => syncHealthApps() : handleConnectHealthApps}
+              disabled={!member || healthSyncing || (healthConnection?.status === "connected" && !isNativeHealthAvailable())}
+              title="Import steps, heart rate, sleep, and weight from your phone health app"
+            >
+              {healthSyncing ? "Syncing…" : healthConnection?.status === "connected"
+                ? isNativeHealthAvailable() ? "Sync health apps" : "Connected on mobile"
+                : "Connect health app"}
+            </Button>
+            {healthConnection?.status === "connected" && isNativeHealthAvailable() ? (
+              <Button variant="ghost" leftIcon={<Unplug size={16} />} onClick={handleDisconnectHealthApps} disabled={healthSyncing}>
+                Disconnect
+              </Button>
+            ) : null}
             <Button leftIcon={<Plus size={18} />} onClick={handleOpenManualModal} disabled={!member}>
               Log vitals
             </Button>
@@ -276,6 +398,18 @@ const HealthMonitor = () => {
           />
         ) : (
           <>
+            <section className="health-sync-card card">
+              <div>
+                <strong>{healthConnection?.status === "connected" ? "Health app connected" : "Reduce manual entry"}</strong>
+                <p className="text-body-sm muted-copy">
+                  {healthConnection?.status === "connected"
+                    ? `Steps, heart rate, sleep, and weight sync from ${healthConnection.provider === "healthkit" ? "Apple Health" : "Health Connect"}. ${healthConnection.lastSyncedAt ? `Last synced ${new Date(healthConnection.lastSyncedAt).toLocaleString("en-IN")}.` : "Ready to sync."}`
+                    : "Connect Health Connect on Android or Apple Health on iPhone to import supported readings. You choose the member and approve each data type."}
+                </p>
+                {!isNativeHealthAvailable() ? <small>Health app access is available in the Android/iPhone app, not in a web browser.</small> : null}
+              </div>
+              {healthConnection?.status === "connected" ? <span className="badge badge--primary">Read only</span> : null}
+            </section>
             <section className="health-grid">
               {latestValues.map((metric) => (
                 <article key={metric.key} className="health-metric card">
@@ -328,8 +462,13 @@ const HealthMonitor = () => {
                             <strong>{new Date(snapshot.date).toLocaleString("en-IN")}</strong>
                             {snapshot.source && snapshot.source !== "manual" ? (
                               <span className="badge badge--primary health-ble-badge">
-                                <Bluetooth size={12} />
-                                {snapshot.source === "ble_device" ? "BLE synced" : "BLE simulated"}
+                                {["health_connect", "healthkit", "fitbit"].includes(snapshot.source)
+                                  ? <CloudDownload size={12} />
+                                  : <Bluetooth size={12} />}
+                                {snapshot.source === "ble_device" ? "BLE synced" :
+                                  snapshot.source === "ble_simulated" ? "BLE simulated" :
+                                    snapshot.source === "health_connect" ? "Health Connect" :
+                                      snapshot.source === "healthkit" ? "Apple Health" : "Fitbit"}
                               </span>
                             ) : null}
                           </div>

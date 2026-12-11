@@ -14,7 +14,7 @@
 | `JWT_SECRET` | Yes | Strong random secret for access/refresh signing |
 | `ENCRYPTION_KEYS` | **Yes (Prod)** | Comma-separated versioned keys (`V1:<64 hex chars>`). `KeyManagementService` throws on startup in `production` if unset. |
 | `HEALTH_SIGNAL_SALT` | **Yes (Prod)** | Secret key for HMAC pseudonymous node tokens (`HH-*`); falls back to `JWT_SECRET` in dev/test, throws in `production` if both unset |
-| `CORS_ORIGINS` / `CLIENT_URLS` | Yes | Comma-separated allowed origins (e.g., `https://swastha-parivar-ten.vercel.app`) |
+| `CORS_ORIGINS` / `CLIENT_URLS` | Yes | Comma-separated allowed origins. Mobile builds also require `https://localhost` (Android) and `capacitor://localhost` (iOS). |
 | `COOKIE_SAME_SITE` | Conditional | `"none"` in cross-origin prod HTTPS, `"strict"` locally |
 | `REDIS_URL` | Recommended | Redis instance for distributed state / rate limiting |
 | `GEMINI_API_KEY` / `GEMINI_API_KEYS` / `GEMINI_MODEL` | Optional | Enables AI insights/chat & report summarization |
@@ -34,7 +34,7 @@
 
 | Variable | Notes |
 |---|---|
-| `VITE_API_URL` | Normalized by `sanitizeBaseUrl()` in [apiHelpers.js](file:///e:/Personal%20Docs%20%26%20Projects/Projects/Swastha%20Parivar/SwasthaParivar-Frontend-main/SwasthaParivar-Frontend-main/src/lib/apiHelpers.js); defaults to `/api` |
+| `VITE_API_URL` | For mobile builds, set this to a backend URL reachable by the phone; `localhost` would point at the phone itself. |
 | `VITE_VAPID_PUBLIC_KEY` | Public Web Push key matching backend `VAPID_PUBLIC_KEY` |
 | `VITE_SENTRY_DSN` / `VITE_APP_VERSION` | Optional frontend error tracking |
 

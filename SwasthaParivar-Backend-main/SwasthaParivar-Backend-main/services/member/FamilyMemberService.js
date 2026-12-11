@@ -16,7 +16,9 @@ export const HEALTH_METRICS = [
   "steps",
 ];
 
-export const HEALTH_ENTRY_SOURCES = new Set(["manual", "ble_device", "ble_simulated"]);
+export const HEALTH_ENTRY_SOURCES = new Set([
+  "manual", "ble_device", "ble_simulated", "health_connect", "healthkit", "fitbit",
+]);
 
 const ALLOWED_GENDERS = new Set(["male", "female", "other"]);
 const MAX_MEMBER_AVATAR_LENGTH = 700000;
@@ -147,6 +149,9 @@ class FamilyMemberService {
     if (Number.isNaN(date.getTime())) return null;
 
     const source = this.normalizeMetricSource(entry.source);
+    const externalId = typeof entry.externalId === "string"
+      ? entry.externalId.trim().slice(0, 80)
+      : "";
 
     if (metric === "bloodPressure") {
       const value = this.normalizeText(entry.value, { maxLength: 20 });
@@ -163,6 +168,7 @@ class FamilyMemberService {
           value: `${systolic}/${diastolic}`,
           date: date.toISOString(),
           source,
+          ...(externalId ? { externalId } : {}),
         };
       }
 
@@ -175,6 +181,7 @@ class FamilyMemberService {
         value: String(Math.round(numericBp)),
         date: date.toISOString(),
         source,
+        ...(externalId ? { externalId } : {}),
       };
     }
 
@@ -197,6 +204,7 @@ class FamilyMemberService {
       value: Number(value.toFixed(2)),
       date: date.toISOString(),
       source,
+      ...(externalId ? { externalId } : {}),
     };
   }
 
@@ -214,7 +222,7 @@ class FamilyMemberService {
       sourceEntries.forEach((entry) => {
         const normalizedEntry = this.normalizeHealthEntry(metric, entry);
         if (!normalizedEntry) return;
-        timeline.set(normalizedEntry.date, normalizedEntry);
+        timeline.set(normalizedEntry.externalId || normalizedEntry.date, normalizedEntry);
       });
 
       const sortedEntries = Array.from(timeline.values()).sort(
@@ -290,6 +298,49 @@ class FamilyMemberService {
     return nextHealth;
   }
 
+  mergeImportedHealthEntries(currentHealth, readings, source) {
+    const nextHealth = this.sanitizeHealthPayload(currentHealth).data || this.getEmptyHealth();
+    const byMetric = new Map();
+    for (const reading of readings) {
+      const normalized = this.normalizeHealthEntry(reading.metric, {
+        value: reading.value,
+        date: reading.date,
+        source,
+        externalId: reading.externalId,
+      });
+      if (!normalized) continue;
+      if (!byMetric.has(reading.metric)) byMetric.set(reading.metric, []);
+      byMetric.get(reading.metric).push(normalized);
+    }
+
+    let imported = 0;
+    let updated = 0;
+    let alreadyPresent = 0;
+    for (const [metric, incoming] of byMetric) {
+      const entries = nextHealth[metric] || [];
+      const indexes = new Map(entries.map((entry, index) => [entry.externalId, index]).filter(([id]) => id));
+      for (const entry of incoming) {
+        if (indexes.has(entry.externalId)) {
+          const index = indexes.get(entry.externalId);
+          const existing = entries[index];
+          if (existing.value === entry.value && existing.date === entry.date) {
+            alreadyPresent += 1;
+          } else {
+            entries[index] = entry;
+            updated += 1;
+          }
+        } else {
+          entries.push(entry);
+          indexes.set(entry.externalId, entries.length - 1);
+          imported += 1;
+        }
+      }
+      entries.sort((left, right) => new Date(left.date) - new Date(right.date));
+      nextHealth[metric] = entries.slice(-365);
+    }
+    return { health: nextHealth, imported, updated, alreadyPresent };
+  }
+
   buildSnapshotTimeline(member) {
     const health = this.serializeMember(member).health;
     const timeline = new Map();
@@ -300,7 +351,8 @@ class FamilyMemberService {
         existing[metric] = entry.value;
 
         const entrySource = this.normalizeMetricSource(entry.source);
-        if (entrySource === "ble_device" || (entrySource === "ble_simulated" && existing.source !== "ble_device")) {
+        if (["ble_device", "health_connect", "healthkit", "fitbit"].includes(entrySource) ||
+          (entrySource === "ble_simulated" && existing.source !== "ble_device")) {
           existing.source = entrySource;
         }
 

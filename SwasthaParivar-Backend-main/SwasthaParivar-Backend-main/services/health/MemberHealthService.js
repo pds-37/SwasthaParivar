@@ -5,8 +5,90 @@ import { checkAndAwardBadges } from "../../utils/badgeChecker.js";
 import { buildPaginationMeta, parsePagination } from "../../utils/pagination.js";
 import { getPlanLimits } from "../../utils/planState.js";
 import { logger } from "../../utils/logger.js";
+import { createHash } from "node:crypto";
+import DeviceConnection from "../../models/deviceconnectionmodel.js";
 
 class MemberHealthService {
+  async importReadings(ownerId, memberId, provider, readings) {
+    const result = await familyMemberService.findOwnedMember(ownerId, memberId);
+    if (result.error) {
+      return { status: result.status, error: { code: "MEMBER_NOT_FOUND", message: result.error } };
+    }
+
+    const normalized = readings.map((reading) => ({
+      ...reading,
+      externalId: createHash("sha256")
+        .update(`${provider}|${reading.metric}|${reading.externalId}`)
+        .digest("hex"),
+    }));
+    const merged = familyMemberService.mergeImportedHealthEntries(
+      result.member.health,
+      normalized,
+      provider,
+    );
+    result.member.health = merged.health;
+    result.member.markModified("health");
+    await result.member.save();
+
+    await DeviceConnection.findOneAndUpdate(
+      { memberProfileId: result.member._id, provider },
+      {
+        $set: {
+          householdId: result.member.householdId,
+          linkedUserId: ownerId,
+          status: "connected",
+          lastSyncedAt: new Date(),
+        },
+      },
+      { upsert: true, new: true, runValidators: true },
+    );
+
+    return {
+      status: 200,
+      data: {
+        member: familyMemberService.serializeMember(result.member),
+        records: familyMemberService.buildSnapshotTimeline(result.member),
+        imported: merged.imported,
+        updated: merged.updated,
+        alreadyPresent: merged.alreadyPresent,
+        lastSyncedAt: new Date().toISOString(),
+      },
+    };
+  }
+
+  async getConnection(ownerId, memberId) {
+    const result = await familyMemberService.findOwnedMember(ownerId, memberId);
+    if (result.error) {
+      return { status: result.status, error: { code: "MEMBER_NOT_FOUND", message: result.error } };
+    }
+    const connection = await DeviceConnection.findOne({
+      memberProfileId: result.member._id,
+      linkedUserId: ownerId,
+      provider: { $in: ["health_connect", "healthkit", "fitbit"] },
+    }).select("provider status lastSyncedAt updatedAt").lean();
+    return { status: 200, data: connection || null };
+  }
+
+  async updateConnection(ownerId, memberId, provider, status) {
+    const result = await familyMemberService.findOwnedMember(ownerId, memberId);
+    if (result.error) {
+      return { status: result.status, error: { code: "MEMBER_NOT_FOUND", message: result.error } };
+    }
+    const connection = await DeviceConnection.findOneAndUpdate(
+      { memberProfileId: result.member._id, provider },
+      {
+        $set: {
+          householdId: result.member.householdId,
+          linkedUserId: ownerId,
+          status,
+          ...(status === "revoked" ? { lastSyncedAt: null } : {}),
+        },
+      },
+      { upsert: true, new: true, runValidators: true },
+    ).select("provider status lastSyncedAt updatedAt");
+    return { status: 200, data: connection };
+  }
+
   async list(ownerId, memberId, query = {}, user = null) {
     const result = await familyMemberService.findOwnedMember(ownerId, memberId);
     if (result.error) {

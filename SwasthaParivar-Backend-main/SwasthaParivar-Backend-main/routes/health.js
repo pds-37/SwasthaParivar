@@ -5,9 +5,29 @@ import {
   healthListQuerySchema,
   healthParamsSchema,
   healthRecordSchema,
+  healthImportSchema,
+  healthConnectionSchema,
 } from "../validations/healthSchemas.js";
 
 const router = express.Router();
+
+router.get(
+  "/:memberId/connection",
+  validate(healthParamsSchema, "params"),
+  (req, res) => healthRecordController.getConnection(req, res)
+);
+router.put(
+  "/:memberId/connection",
+  validate(healthParamsSchema, "params"),
+  validate(healthConnectionSchema),
+  (req, res) => healthRecordController.updateConnection(req, res)
+);
+router.post(
+  "/:memberId/import",
+  validate(healthParamsSchema, "params"),
+  validate(healthImportSchema),
+  (req, res) => healthRecordController.import(req, res)
+);
 
 router.post(
   "/:memberId",
