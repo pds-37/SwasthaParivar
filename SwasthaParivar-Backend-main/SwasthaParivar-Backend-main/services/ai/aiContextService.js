@@ -14,7 +14,12 @@ class AIContextService {
       }
 
       const m = result.data;
-      const latestVitals = familyMemberService.buildSnapshotTimeline(m)[0] || {};
+      const timeline = familyMemberService.buildSnapshotTimeline(m);
+      const latestVitals = {};
+      for (const key of ["heartRate", "bloodPressure", "bloodSugar", "weight"]) {
+        const last = timeline.find(row => row[key] != null);
+        if (last) latestVitals[key] = last[key];
+      }
 
       const lines = [
         `Member Profile: ${m.name} (${m.age} years old, ${m.gender})`,
@@ -26,8 +31,9 @@ class AIContextService {
       ];
 
       // Add latest vital signs if available
-      if (Object.keys(latestVitals).length > 1) {
+      if (Object.keys(latestVitals).length) {
         lines.push("Latest Vitals:");
+        if (latestVitals.heartRate) lines.push(`- Heart rate: ${latestVitals.heartRate} bpm`);
         if (latestVitals.bloodPressure) lines.push(`- Blood Pressure: ${latestVitals.bloodPressure}`);
         if (latestVitals.bloodSugar) lines.push(`- Blood Sugar: ${latestVitals.bloodSugar}`);
         if (latestVitals.weight) lines.push(`- Weight: ${latestVitals.weight}kg`);

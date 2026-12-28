@@ -1,5 +1,5 @@
 import React, { useMemo } from "react";
-import { Link } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
 import { 
   Leaf, 
@@ -17,26 +17,26 @@ import REMEDIES_DATA from "../data/remedies.js";
 import "./PublicRemedyLibrary.css";
 
 const SECTORS = [
-  { id: "cold_flu", label: "Cold & Flu", icon: "🤒", description: "Natural relief for cough, cold, and seasonal flu." },
-  { id: "digestion", label: "Digestion", icon: "🥗", description: "Ayurvedic solutions for bloating, acidity, and gut health." },
-  { id: "headache", label: "Headache & Pain", icon: "💆", description: "Soothing remedies for tension, migraines, and joint pain." },
-  { id: "skin", label: "Skin & Hair", icon: "✨", description: "Herbal care for acne, hair fall, and glowing skin." },
-  { id: "sleep", label: "Sleep & Energy", icon: "🌙", description: "Calming blends for insomnia and daytime fatigue." },
-  { id: "stress", label: "Stress & Mood", icon: "🧘", description: "Adaptogenic herbs to balance anxiety and mental fatigue." },
-  { id: "immunity", label: "Immunity", icon: "🛡️", description: "Traditional immunity boosters like Tulsi and Giloy." },
-  { id: "women", label: "Women's Health", icon: "🌸", description: "Hormonal balance and period care through Ayurveda." },
+  { id: "cold_flu", label: "Cold & cough", icon: "🍵", tag: "Cold" },
+  { id: "digestion", label: "Digestion", icon: "🥗", tag: "Digestion" },
+  { id: "headache", label: "Pain", icon: "💆", tag: "Pain" },
+  { id: "skin", label: "Skin & hair", icon: "🌿", tag: "Skin" },
+  { id: "sleep", label: "Sleep", icon: "🌙", tag: "Sleep" },
+  { id: "stress", label: "Relaxation", icon: "🧘", tag: "Relaxation" },
+  { id: "immunity", label: "Immunity", icon: "🍃", tag: "Immunity" },
 ];
 
 export default function PublicRemedyLibrary() {
-  const featuredRemedies = useMemo(() => {
-    return REMEDIES_DATA.slice(0, 6);
-  }, []);
+  const { sectorId } = useParams();
+  const sector = SECTORS.find(item => item.id === sectorId);
+  const featuredRemedies = useMemo(() => REMEDIES_DATA.filter(recipe =>
+    !sector || recipe.tags.includes(sector.tag)), [sector]);
 
   return (
     <div className="public-library">
       <Helmet>
         <title>Remedy Library | SwasthaParivar - Natural Ayurvedic Home Remedies</title>
-        <meta name="description" content="Explore our comprehensive library of 2500+ Ayurvedic home remedies. Find natural treatments for cold, flu, digestion, stress, and more." />
+        <meta name="description" content="Browse traditional preparations by ingredient and topic." />
         <meta name="keywords" content="ayurvedic remedies, home remedies, natural medicine, tulsi kadha, turmeric milk, herbal healing" />
         <link rel="canonical" href="https://swasthaparivar.app/remedy-library" />
       </Helmet>
@@ -57,7 +57,7 @@ export default function PublicRemedyLibrary() {
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.1 }}
           >
-            The Family Remedy <span className="text-gradient">Encyclopedia</span>
+            The Family Remedy <span className="text-gradient">Library</span>
           </Motion.h1>
           
           <Motion.p
@@ -65,8 +65,7 @@ export default function PublicRemedyLibrary() {
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.2 }}
           >
-            Discover over 2,500 safety-checked Ayurvedic remedies tailored for your household. 
-            From seasonal colds to digestive wellness, find the right herb for the right time.
+            Browse traditional preparations by topic. Check the ingredients and discuss suitability with a clinician.
           </Motion.p>
 
           <Motion.div 
@@ -77,15 +76,15 @@ export default function PublicRemedyLibrary() {
           >
             <div className="trust-item">
               <ShieldCheck size={18} />
-              <span>Safety Checked</span>
+              <span>Ingredient lists</span>
             </div>
             <div className="trust-item">
               <Users size={18} />
-              <span>Family Aware</span>
+              <span>Household profiles</span>
             </div>
             <div className="trust-item">
               <Sparkles size={18} />
-              <span>AI Enhanced</span>
+              <span>Step-by-step recipes</span>
             </div>
           </Motion.div>
         </div>
@@ -110,8 +109,8 @@ export default function PublicRemedyLibrary() {
               >
                 <div className="category-icon">{sector.icon}</div>
                 <h3>{sector.label}</h3>
-                <p>{sector.description}</p>
-                <Link to="/auth?mode=signup" className="category-link">
+                <p>{REMEDIES_DATA.filter(recipe => recipe.tags.includes(sector.tag)).length} available</p>
+                <Link to={`/remedy-library/${sector.id}#recipes`} className="category-link">
                   Explore Remedies
                   <ChevronRight size={16} />
                 </Link>
@@ -121,11 +120,11 @@ export default function PublicRemedyLibrary() {
         </div>
       </section>
 
-      <section className="featured-section">
+      <section className="featured-section" id="recipes">
         <div className="lib-container">
           <div className="lib-section-header">
-            <h2>Featured Remedies</h2>
-            <p>Our most trusted and requested traditional recipes.</p>
+            <h2>{sector?.label || "All recipes"}</h2>
+            {sector && <Link to="/remedy-library#recipes">Show all recipes</Link>}
           </div>
 
           <div className="remedies-grid">
@@ -137,7 +136,7 @@ export default function PublicRemedyLibrary() {
                 >
                   <div className="rating">
                     <Heart size={14} fill="white" />
-                    {remedy.rating}
+                    {remedy.ingredients.length} ingredients
                   </div>
                 </div>
                 <div className="snippet-body">

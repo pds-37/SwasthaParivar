@@ -1,8 +1,8 @@
 import { AlarmPlus, Hospital, Target } from "lucide-react";
 
-const FollowUpButton = ({ icon: Icon, label, onClick }) => (
+const FollowUpButton = ({ icon, label, onClick }) => (
   <button type="button" className="ai-followup-chip" onClick={onClick}>
-    <Icon size={15} aria-hidden="true" />
+    {icon}
     <span>{label}</span>
   </button>
 );
@@ -18,7 +18,7 @@ export default function FollowUpChips({
     <div className="ai-followup-chips">
       {suggestedReminder ? (
         <FollowUpButton
-          icon={AlarmPlus}
+          icon={<AlarmPlus size={15} aria-hidden="true" />}
           label={`Set reminder: ${suggestedReminder.title}`}
           onClick={() => onCreateReminder?.(suggestedReminder)}
         />
@@ -26,7 +26,7 @@ export default function FollowUpChips({
 
       {followUpPrompt ? (
         <FollowUpButton
-          icon={Target}
+          icon={<Target size={15} aria-hidden="true" />}
           label="Track these symptoms"
           onClick={() => onAskFollowUp?.(followUpPrompt)}
         />
@@ -34,7 +34,7 @@ export default function FollowUpChips({
 
       {onFindDoctor ? (
         <FollowUpButton
-          icon={Hospital}
+          icon={<Hospital size={15} aria-hidden="true" />}
           label="Find a doctor"
           onClick={() => onFindDoctor()}
         />

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   CartesianGrid,
   Line,
@@ -81,7 +81,7 @@ const METRICS = {
 const normalizeValue = (value) => (Number.isFinite(value) ? value : null);
 
 export default function RecordTimeline({ records = [] }) {
-  const [metric, setMetric] = useState("bp_systolic");
+  const [selectedMetric, setMetric] = useState("bp_systolic");
 
   const metricData = useMemo(() => {
     const sortedRecords = [...records]
@@ -110,10 +110,7 @@ export default function RecordTimeline({ records = [] }) {
 
   const firstMetricWithData = Object.keys(METRICS).find((key) => metricData[key]?.length > 0);
 
-  useEffect(() => {
-    if (metricData[metric]?.length || !firstMetricWithData) return;
-    setMetric(firstMetricWithData);
-  }, [firstMetricWithData, metric, metricData]);
+  const metric = metricData[selectedMetric]?.length ? selectedMetric : firstMetricWithData || selectedMetric;
 
   const config = METRICS[metric];
   const data = metricData[metric] || [];

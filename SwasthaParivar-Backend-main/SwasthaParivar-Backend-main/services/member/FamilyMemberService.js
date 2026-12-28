@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { recentHistory } from "../health/historyWindow.js";
 import FamilyMember from "../../models/familymembermodel.js";
 import householdService from "../household/HouseholdService.js";
 import { buildPaginationMeta, parsePagination } from "../../utils/pagination.js";
@@ -153,6 +154,7 @@ class FamilyMemberService {
     return {
       value: Number(value.toFixed(2)),
       date: date.toISOString(),
+      ...(metric === "heartRate" && entry.source === "bluetooth" ? { source: "bluetooth" } : {}),
     };
   }
 
@@ -167,15 +169,13 @@ class FamilyMemberService {
       const source = Array.isArray(health[metric]) ? health[metric] : [];
       const timeline = new Map();
 
-      source.slice(0, 365).forEach((entry) => {
+      source.forEach((entry) => {
         const normalizedEntry = this.normalizeHealthEntry(metric, entry);
         if (!normalizedEntry) return;
         timeline.set(normalizedEntry.date, normalizedEntry);
       });
 
-      normalized[metric] = Array.from(timeline.values()).sort(
-        (left, right) => new Date(left.date) - new Date(right.date)
-      );
+      normalized[metric] = recentHistory(timeline.values());
     }
 
     return { data: normalized };
@@ -218,7 +218,7 @@ class FamilyMemberService {
     return { data: snapshot };
   }
 
-  mergeSnapshotIntoHealth(currentHealth, snapshot) {
+  mergeSnapshotIntoHealth(currentHealth, snapshot, fromDevice = false) {
     const nextHealth = this.sanitizeHealthPayload(currentHealth).data || this.getEmptyHealth();
 
     for (const metric of HEALTH_METRICS) {
@@ -231,9 +231,10 @@ class FamilyMemberService {
       nextHealth[metric].push({
         value: snapshot[metric],
         date: snapshot.date,
+        ...(fromDevice && metric === "heartRate" ? { source: "bluetooth" } : {}),
       });
 
-      nextHealth[metric].sort((left, right) => new Date(left.date) - new Date(right.date));
+      nextHealth[metric] = recentHistory(nextHealth[metric]);
     }
 
     return nextHealth;
@@ -460,7 +461,8 @@ class FamilyMemberService {
     }
 
     if (
-      sanitized.data.relation !== undefined &&
+      result.member.profileType !== "self" &&
+      Object.hasOwn(payload, "relation") &&
       this.isSelfRelation(sanitized.data.relation) &&
       (await this.hasReservedSelfProfile(result.member.householdId, { excludeMemberId: result.member._id }))
     ) {
@@ -474,7 +476,7 @@ class FamilyMemberService {
     }
 
     Object.entries(sanitized.data).forEach(([key, value]) => {
-      if (value === undefined) {
+      if (!Object.hasOwn(payload, key) || value === undefined) {
         return;
       }
 

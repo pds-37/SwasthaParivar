@@ -1,3 +1,5 @@
+import { appHelp } from "../services/ai/appHelp.js";
+import { canUseGemini } from "../services/ai/processing.js";
 import {
   assessContextualTriage,
   assessRisk,
@@ -15,7 +17,8 @@ import {
   formatKnowledgeForPrompt,
   retrieveClinicalKnowledge,
 } from "../services/ai/clinicalKnowledgeService.js";
-import { evaluateClinicalRules } from "../services/ai/clinicalRulesEngine.js";
+import { evaluateClinicalRules, researchSummary } from "../services/ai/clinicalRulesEngine.js";
+import mlInferenceClient from "../services/ml/mlInferenceClient.js";
 import { isGeminiQuotaError, startGeminiTextStream } from "../services/ai/geminiService.js";
 import { buildHealthTrends } from "../services/health/healthTrendService.js";
 import householdService from "../services/household/HouseholdService.js";
@@ -82,7 +85,7 @@ export const streamChatWithAI = async (req, res) => {
       pregnancyStatus: member?.pregnancyStatus || "",
       childSensitive: Boolean(member?.childSensitive),
     });
-    const clinicalRules = evaluateClinicalRules({ message, member, trends: healthTrends });
+    const clinicalRules = evaluateClinicalRules({ message, member: member || {}, trends: healthTrends });
     const clinicalContext = {
       clinicalRules,
       healthTrends,
@@ -123,6 +126,16 @@ export const streamChatWithAI = async (req, res) => {
       return res.end();
     }
 
+    const help = appHelp(message);
+    if (help) {
+      writeEvent(res, { ...help, token: help.reply, done: true, appHelp: true });
+      return res.end();
+    }
+
+    // Run beside the stream and never block the emergency branch on the ML service.
+    const comparison = mlInferenceClient.requestMlPrediction({ userId: req.userId, member })
+      .then(researchSummary)
+      .catch(() => ({ available: false, reason: "OFFLINE" }));
     const risk = mergeRisk(assessRisk(message, member), clinicalRules);
     const triageSummary = assessContextualTriage({
       message,
@@ -149,6 +162,7 @@ export const streamChatWithAI = async (req, res) => {
         suggestedReminder: null,
         reply: intakePrompt,
         waitingForInput: true,
+        mlAnalysis: await comparison,
       });
       return res.end();
     }
@@ -169,6 +183,7 @@ export const streamChatWithAI = async (req, res) => {
     let quotaExceeded = false;
 
     try {
+      if (!canUseGemini(req.user)) throw new Error("Local chat mode");
       const streamResult = await startGeminiTextStream(prompt, { mode: "chat-stream" });
 
       logger.info({
@@ -195,7 +210,7 @@ export const streamChatWithAI = async (req, res) => {
       quotaExceeded = Boolean(error?.isQuotaExhausted || isGeminiQuotaError(error));
       fullResponse = buildFallbackResponse(message, member, risk, clinicalContext);
 
-      logger.warn({
+      if (canUseGemini(req.user)) logger.warn({
         route: "ai-chat-stream",
         userId: req.userId,
         quotaExceeded,
@@ -223,6 +238,7 @@ export const streamChatWithAI = async (req, res) => {
       followUpPrompt: null,
       suggestedReminder,
       reply: fullResponse,
+      mlAnalysis: await comparison,
       fallback: usedFallback,
       quotaExceeded,
     });

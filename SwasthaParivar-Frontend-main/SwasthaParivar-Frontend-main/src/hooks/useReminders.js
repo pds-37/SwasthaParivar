@@ -4,10 +4,10 @@ import useSWR from "swr";
 import api from "../lib/api";
 import { apiRetryConfig } from "../lib/swr";
 
-const fetchReminders = () => api.get("/reminders");
+const fetchReminders = () => api.all("/reminders");
 
 export const useReminders = () => {
-  const swr = useSWR("reminders", fetchReminders, apiRetryConfig);
+  const swr = useSWR("reminders", fetchReminders, { ...apiRetryConfig, refreshInterval: 60000 });
 
   const reminders = useMemo(() => {
     if (Array.isArray(swr.data)) return swr.data;

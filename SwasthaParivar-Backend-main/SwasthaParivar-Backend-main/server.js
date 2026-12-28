@@ -80,7 +80,7 @@ app.use(
   })
 );
 app.use(requestLogger);
-app.use(express.json({ limit: "10mb" }));
+app.use(express.json({ limit: "15mb" }));
 app.use(express.urlencoded({ extended: false, limit: "10mb" }));
 app.use(requestSanitizer);
 app.use(
@@ -96,6 +96,10 @@ app.use(
   })
 );
 app.use(cookieParser());
+app.use("/api", (_req, res, next) => {
+  res.set("Cache-Control", "private, no-store");
+  next();
+});
 
 app.use((req, res, next) => {
   if (isShuttingDown) {
@@ -237,7 +241,7 @@ process.on("SIGINT", () => {
   try {
     await connectDB(appConfig.mongoUri);
 
-    server = app.listen(appConfig.port, () => {
+    server = app.listen(appConfig.port, process.env.HOST || undefined, () => {
       logger.info({ route: "startup", port: appConfig.port }, "Backend running");
       logger.info({ route: "startup" }, "Reminder cron is active");
     });

@@ -29,8 +29,8 @@ export default function UpgradePrompt({ open, onClose, featureName }) {
       onClose={onClose}
       size="sm"
       className="upgrade-prompt"
-      title="Paid plans are coming soon"
-      description={`${readableFeature} is available during launch while Pro and Family plans are being finalized.`}
+      title="Account access"
+      description={`${readableFeature} may depend on account or provider settings.`}
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>
@@ -52,7 +52,7 @@ export default function UpgradePrompt({ open, onClose, featureName }) {
           <Sparkles size={20} />
         </span>
         <strong>Launch access is open right now.</strong>
-        <p>We are keeping core care tools available while the paid Pro and Family tiers are prepared.</p>
+        <p>Core tools are included. AI features require a configured provider and permission.</p>
       </div>
 
       <div className="upgrade-prompt__features">
@@ -66,7 +66,7 @@ export default function UpgradePrompt({ open, onClose, featureName }) {
 
       <div className="upgrade-prompt__price">
         <small>Status</small>
-        <strong>Coming soon</strong>
+        <strong>Free launch access</strong>
       </div>
     </Modal>
   );

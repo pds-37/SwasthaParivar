@@ -81,6 +81,7 @@ const normalizeStoredMessages = (messages = []) =>
                 : null,
             riskLevel: message?.riskLevel ? String(message.riskLevel).trim().slice(0, 32) : null,
             triageSummary: normalizeTriageSummary(message?.triageSummary),
+            comparison: message?.sender === "ai" ? message.comparison || null : null,
             intakeQuestions: normalizeIntakeQuestions(message?.intakeQuestions),
             followUpPrompt: message?.followUpPrompt
               ? String(message.followUpPrompt).trim().slice(0, 400)

@@ -123,8 +123,8 @@ async function saveTrendInsight(user, member, message, metricKey) {
 export async function runTrendAlerts() {
   logger.info({ route: "trend-alerts" }, "Trend alerts run started");
 
-  const users = await User.find({ plan: { $in: ["pro", "family"] } }).select(
-    "plan pushSubscription activeHouseholdId"
+  const users = await User.find({}).select(
+    "plan preferences pushSubscriptions activeHouseholdId"
   );
 
   for (const user of users) {
@@ -145,7 +145,9 @@ export async function runTrendAlerts() {
 
         const message = `${member.name}'s ${threshold.label} has been ${trend.direction} for ${trend.readingCount} consecutive readings.`;
         await saveTrendInsight(user, member, message, metricKey);
-        await sendPush(user, `Health Alert - ${member.name}`, message);
+        if (user.preferences?.notifications?.trends) {
+          await sendPush(user, "Household trend", "Open Health to review a recent trend.", { url: "/health/" + member._id });
+        }
       }
     }
   }

@@ -1,3 +1,5 @@
+import { useAuth } from "../components/auth-context";
+import { useProviders } from "../hooks/useProviders";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import ReactMarkdown from "react-markdown";
@@ -217,6 +219,7 @@ const serializeMessagesForMemory = (entries = []) =>
         ? entry.attachment
         : null,
     riskLevel: entry?.riskLevel ? String(entry.riskLevel).trim().slice(0, 32) : null,
+    comparison: entry?.comparison || null,
     triageSummary:
       entry?.triageSummary && typeof entry.triageSummary === "object"
         ? {
@@ -488,7 +491,7 @@ const getConversationTitle = (messages = [], fallbackLabel = "New chat") => {
   return truncateThreadTitle(firstUserMessage.text);
 };
 
-const AIChat = () => {
+const Conversation = () => {
   const navigate = useNavigate();
   const {
     members: userFamily,
@@ -536,7 +539,7 @@ const AIChat = () => {
     activeView === "self" ? selfMember?._id || "self" : selectedMember?._id || "family"
   );
   const [messages, setMessages] = useState([]);
-  const [input, setInput] = useState("");
+  const [input, setInput] = useState(() => sessionStorage.getItem("remedies_red_flag_query") || "");
   const [loading, setLoading] = useState(false);
   const [mobileHistoryOpen, setMobileHistoryOpen] = useState(true);
   const [desktopRailCollapsed, setDesktopRailCollapsed] = useState(false);
@@ -545,6 +548,8 @@ const AIChat = () => {
   const [language, setLanguage] = useState("en");
   const listRef = useRef(null);
   const { flags } = useFeatureFlags();
+  const { user } = useAuth();
+  const allowAudioUpload = useProviders().gemini && user.aiConsent?.granted;
   const {
     streamingText,
     isStreaming,
@@ -573,7 +578,7 @@ const AIChat = () => {
         reason: details.reason || "unknown",
       });
     },
-    transcribeAudio: async ({ audioData, mimeType, language: voiceLanguage }) => {
+    transcribeAudio: !allowAudioUpload ? null : async ({ audioData, mimeType, language: voiceLanguage }) => {
       const response = await api.post(
         "/ai/voice/transcribe",
         {
@@ -620,19 +625,22 @@ const AIChat = () => {
     [contextThreadKey]
   );
   
-  const { threads, saveMemory, deleteThread, loading: chatLoading } = useAIChat(contextThreadKey, memberValue);
+  const { threads, saveMemory, deleteThread, usingLocalFallback, loading: chatLoading } = useAIChat(contextThreadKey, memberValue);
   const hasMessages = messages.length > 0;
   const isBusy = loading || isStreaming || voiceProcessing || chatLoading;
+  useEffect(() => {
+    setAttachmentPreview(null);
+    sessionStorage.removeItem("remedies_red_flag_query");
+  }, [contextThreadKey]);
 
   useEffect(() => {
     if (activeView === "self" && selfMember?._id) {
       setSelectedContext(selfMember._id);
-      setSelectedMember(selfMember);
+      if (selectedMember?._id !== selfMember._id) setSelectedMember(selfMember);
       return;
     }
 
-    if (!selectedMember?._id) return;
-    setSelectedContext(selectedMember._id);
+    setSelectedContext(selectedMember?._id || "family");
   }, [activeView, selectedMember?._id, selfMember, setSelectedMember]);
 
   useEffect(() => {
@@ -649,6 +657,11 @@ const AIChat = () => {
   }, [contexts, selectedContext]);
 
   useEffect(() => {
+    if (chatLoading) return;
+    const restore = entries => setMessages(current => {
+      const actions = new Map(current.filter(item => item.actions?.length).map(item => [item.ts, item.actions]));
+      return entries.map(entry => actions.has(entry.ts) ? { ...entry, actions: actions.get(entry.ts) } : entry);
+    });
     if (!threads.length) {
       if (activeThreadId) {
         setStoredActiveThreadId(null);
@@ -660,7 +673,7 @@ const AIChat = () => {
     const activeThread = activeThreadId ? threads.find((thread) => thread._id === activeThreadId) : null;
 
     if (activeThread) {
-      setMessages(activeThread.messages || []);
+      restore(activeThread.messages || []);
       return;
     }
 
@@ -675,8 +688,8 @@ const AIChat = () => {
       return;
     }
 
-    setMessages(latestThread?.messages || []);
-  }, [activeThreadId, contextThreadKey, draftContextKey, setStoredActiveThreadId, threads]);
+    restore(latestThread?.messages || []);
+  }, [activeThreadId, chatLoading, contextThreadKey, draftContextKey, setStoredActiveThreadId, threads]);
 
   useEffect(() => {
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: "smooth" });
@@ -725,7 +738,7 @@ const AIChat = () => {
 
   const handleVoiceToggle = async () => {
     if (!voiceSupported) {
-      notify.error("Voice input is not supported on this device.");
+      notify.error("Speech recognition is unavailable here. Type your message or enable configured voice transcription in Settings.");
       return;
     }
 
@@ -793,6 +806,7 @@ const AIChat = () => {
     text,
     ts: Date.now(),
     riskLevel: options.riskLevel || "LOW",
+    comparison: options.mlAnalysis?.comparison,
     triageSummary: options.triageSummary || null,
     intakeQuestions: Array.isArray(options.intakeQuestions) ? options.intakeQuestions : [],
     followUpPrompt: options.followUpPrompt || null,
@@ -800,11 +814,11 @@ const AIChat = () => {
     actions: options.disableActions ? [] : buildAiActions(text),
   });
 
-  const openReminderDraft = ({ title, memberId, memberName, description = "", frequency = "daily" }) => {
+  const openReminderDraft = ({ title, memberId, memberName, description = "", frequency = "daily", category = "medicine" }) => {
     saveReminderDraft({
       title,
       description,
-      category: "medicine",
+      category,
       frequency,
       selectedMembers: [memberId],
       memberName,
@@ -822,7 +836,8 @@ const AIChat = () => {
       memberId: activeMember?._id,
       memberName: activeMember?.name || contextLabel,
       description: `Suggested from AI guidance for ${activeMember?.name || contextLabel}.`,
-      frequency: suggestion.type === "checkup" ? "once" : "daily",
+      frequency: suggestion.type === "medicine" ? "daily" : "once",
+      category: ["checkup", "medicine", "vaccination"].includes(suggestion.type) ? suggestion.type : "custom",
     });
   };
 
@@ -954,18 +969,19 @@ const AIChat = () => {
       if (response?.quotaExceeded) {
         replyText = `> Warning: *The AI provider quota is temporarily exceeded. Showing pre-built guidance below. For a personalized answer, please try again later.*\n\n${replyText}`;
       } else if (response?.fallback) {
-        replyText = `> Notice: *The AI service is temporarily unavailable. Showing pre-built guidance below.*\n\n${replyText}`;
+        replyText = `> Notice: *Using local guidance. External AI requires configuration and permission in Settings.*\n\n${replyText}`;
       }
 
       const nextMessages = [
         ...history,
         createAiMessage(replyText, {
           riskLevel: response?.riskLevel,
+          mlAnalysis: response?.mlAnalysis,
           triageSummary: response?.triageSummary,
           intakeQuestions: response?.intakeQuestions,
           followUpPrompt: response?.followUpPrompt,
           suggestedReminder: response?.suggestedReminder,
-          disableActions: Boolean(response?.outOfScope),
+          disableActions: Boolean(response?.appHelp || response?.outOfScope || response?.riskLevel === "EMERGENCY"),
         }),
       ];
       setMessages(nextMessages);
@@ -1031,7 +1047,7 @@ const AIChat = () => {
         response?.attachmentType === "medicine"
           ? response?.reply ||
             `I found a medicine image${response?.medicineName ? ` for ${response.medicineName}` : ""}, but I could not build the full summary.`
-          : response?.attachmentType === "report"
+          : ["report", "text"].includes(response?.attachmentType)
             ? response?.reply || "Health report reviewed successfully."
             : response?.reason || "Please upload a medicine image or a genuine health report.";
 
@@ -1053,6 +1069,7 @@ const AIChat = () => {
 
   return (
     <div className="ai-chat-page">
+      {usingLocalFallback && <p role="status">History is unavailable. New messages are saved only in this tab.</p>}
       <div className={`app-shell ai-chat-shell ${desktopRailCollapsed ? "is-rail-collapsed" : ""}`}>
         <aside
           className={`ai-chat-sidebar ${mobileHistoryOpen ? "is-open" : ""} ${desktopRailCollapsed ? "is-collapsed" : ""}`}
@@ -1102,8 +1119,9 @@ const AIChat = () => {
                   onClick={(e) => {
                     e.stopPropagation();
                     if (window.confirm("Delete this chat?")) {
-                      deleteThread(conversation._id);
-                      if (activeThreadId === conversation._id) startNewChat();
+                      deleteThread(conversation._id).then(() => {
+                        if (activeThreadId === conversation._id) startNewChat();
+                      }).catch(() => notify.error("Could not delete the conversation."));
                     }
                   }}
                   aria-label="Delete chat"
@@ -1237,6 +1255,15 @@ const AIChat = () => {
                       />
                     ) : null}
                     <ReactMarkdown remarkPlugins={[remarkGfm]}>{message.text}</ReactMarkdown>
+                    {message.comparison && (
+                      <details className="chat-comparison">
+                        <summary>Research comparison · excluded from advice</summary>
+                        <p>Using age and a recent systolic reading, the random forest selected dataset class {message.comparison.classCode} of 0–2.
+                          {" "}The UCI data used resting pressure. Home measurements can differ.</p>
+                        <p>The model scored {(message.comparison.accuracy * 100).toFixed(2)}% on held-out rows against a {(message.comparison.baseline * 100).toFixed(2)}% majority-class baseline.
+                          {" "}These results cannot establish your medical risk.</p>
+                      </details>
+                    )}
 
                     {message.sender === "ai" &&
                     (message.followUpPrompt || message.suggestedReminder) ? (
@@ -1413,4 +1440,10 @@ const AIChat = () => {
   );
 };
 
-export default AIChat;
+export default function AIChat() {
+  const { activeView, selfMember, selectedMember, loading } = useFamilyStore();
+  // A late response from the previous profile must never appear in a different conversation.
+  if (loading) return <p role="status">Loading conversations…</p>;
+  const key = activeView === "self" ? selfMember?._id : selectedMember?._id;
+  return <Conversation key={key || "family"} />;
+}

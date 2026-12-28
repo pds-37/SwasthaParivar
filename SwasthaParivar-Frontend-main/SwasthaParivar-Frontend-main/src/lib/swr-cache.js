@@ -1,19 +1,18 @@
-export function localStorageProvider() {
-  if (typeof window === "undefined") return new Map();
+// Authenticated responses live only inside the current account's mounted SWR provider.
+export const sessionCache = () => new Map();
 
-  // Initialize the cache from local storage.
-  const map = new Map(JSON.parse(localStorage.getItem("swastha-swr-cache") || "[]"));
 
-  // Before unloading the app, we write back all the data into local storage.
-  window.addEventListener("beforeunload", () => {
-    const appCache = JSON.stringify(Array.from(map.entries()));
-    try {
-      localStorage.setItem("swastha-swr-cache", appCache);
-    } catch (e) {
-      console.warn("SWR Cache persistence failed", e);
+export function clearSessionData() {
+  for (const key of ["swastha-swr-cache", "swastha:last_thread_by_context",
+    "swastha:last_thread_id", "swastha_reminder_draft", "sp_selected_member_id",
+    "sp_active_view", "remedy_favs", "token", "user"]) {
+    localStorage.removeItem(key);
+  }
+  for (const storage of [localStorage, sessionStorage]) {
+    for (const key of Object.keys(storage)) {
+      if (key.startsWith("swastha:ai_history:") || key === "remedies_red_flag_query") {
+        storage.removeItem(key);
+      }
     }
-  });
-
-  // We still use the map for write & read for performance.
-  return map;
+  }
 }

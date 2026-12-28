@@ -5,39 +5,7 @@ import { checkAndAwardBadges } from "../utils/badgeChecker.js";
 import { sendError, sendSuccess } from "../utils/apiResponse.js";
 import { buildPaginationMeta, parsePagination } from "../utils/pagination.js";
 
-function computeNextRun(currentDate = new Date(), frequency, options = {}) {
-  const next = new Date(currentDate);
-
-  if (options.time) {
-    const [hh, mm] = options.time.split(":").map(Number);
-    next.setHours(hh ?? 9, mm ?? 0, 0, 0);
-  }
-
-  switch (frequency) {
-    case "daily":
-      next.setDate(next.getDate() + 1);
-      break;
-    case "weekly": {
-      const target = typeof options.weekday === "number" ? options.weekday : next.getDay();
-      const delta = (target - next.getDay() + 7) % 7 || 7;
-      next.setDate(next.getDate() + delta);
-      break;
-    }
-    case "monthly": {
-      const dom = options.dayOfMonth || next.getDate();
-      next.setMonth(next.getMonth() + 1);
-      next.setDate(Math.min(dom, new Date(next.getFullYear(), next.getMonth() + 1, 0).getDate()));
-      break;
-    }
-    case "yearly":
-      next.setFullYear(next.getFullYear() + 1);
-      break;
-    default:
-      break;
-  }
-
-  return next;
-}
+import { computeNextRun } from "../utils/reminderSchedule.js";
 
 const buildReminderScope = (householdId, ownerId) => {
   if (!householdId) {
@@ -182,14 +150,14 @@ export const updateReminder = async (req, res) => {
       });
     }
 
-    if ((update.frequency || update.options) && !update.nextRunAt) {
-      update.nextRunAt = computeNextRun(new Date(), update.frequency || "once", update.options || {});
+    if (update.nextRunAt && new Date(update.nextRunAt) > new Date()) {
+      update.active ??= true;
     }
 
     const reminder = await Reminder.findOneAndUpdate(
       { _id: req.params.id, ...buildReminderScope(householdContext?.household?._id || null, ownerId) },
       update,
-      { new: true }
+      { new: true, runValidators: true }
     );
 
     if (!reminder) {

@@ -17,7 +17,7 @@ import { AppThemeProvider } from "./context/ThemeContext";
 import { FamilyStoreProvider } from "./store/family-store";
 import { UIStoreProvider } from "./store/ui-store";
 import { initAnalytics, trackEvent } from "./utils/analytics";
-import { localStorageProvider } from "./lib/swr-cache";
+import { sessionCache } from "./lib/swr-cache";
 
 const Auth = lazy(() => import("./pages/Auth"));
 const Landing = lazy(() => import("./pages/Landing"));
@@ -224,6 +224,15 @@ const AppRoutes = () => {
   );
 };
 
+const AccountScope = ({ children }) => {
+  const { user } = useAuth();
+  return (
+    <SWRConfig key={user?.id || "guest"} value={{ provider: sessionCache, revalidateOnFocus: true, shouldRetryOnError: false }}>
+      <UIStoreProvider>{children}</UIStoreProvider>
+    </SWRConfig>
+  );
+};
+
 const App = () => {
   const [upgradePrompt, setUpgradePrompt] = useState({
     open: false,
@@ -260,13 +269,12 @@ const App = () => {
   return (
     <AppThemeProvider>
       <BrowserRouter>
-        <UIStoreProvider>
-          <SWRConfig value={{ provider: localStorageProvider, revalidateOnFocus: false, shouldRetryOnError: false }}>
-            <AuthProvider>
+        <AuthProvider>
+          <AccountScope>
               {isOffline && (
                 <div className="offline-banner">
                   <div className="offline-banner__content">
-                    <span>📡 Offline Mode: Using saved data</span>
+                    <span>Offline. Reconnect to load or save changes.</span>
                   </div>
                 </div>
               )}
@@ -278,9 +286,8 @@ const App = () => {
               />
               <InstallPrompt />
               <Toaster position="top-right" toastOptions={{ duration: 3200 }} />
-            </AuthProvider>
-          </SWRConfig>
-        </UIStoreProvider>
+          </AccountScope>
+        </AuthProvider>
       </BrowserRouter>
     </AppThemeProvider>
   );

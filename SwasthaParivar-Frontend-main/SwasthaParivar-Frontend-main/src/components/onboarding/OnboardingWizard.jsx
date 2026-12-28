@@ -1,3 +1,4 @@
+import { useSWRConfig } from "swr";
 import { useEffect, useMemo, useState } from "react";
 import {
   Box,
@@ -57,6 +58,7 @@ const computeNextRunAt = (time) => {
 
 export default function OnboardingWizard({ open, onComplete }) {
   const { user } = useAuth();
+  const { mutate } = useSWRConfig();
   const { selfMember, members, refreshMembers } = useFamilyStore();
   const [step, setStep] = useState(0);
   const [member, setMember] = useState(() => buildInitialMember(user));
@@ -145,9 +147,10 @@ export default function OnboardingWizard({ open, onComplete }) {
           category: reminderType,
           memberId: savedMemberId || fallbackMemberId || null,
           frequency: "daily",
-          options: { time: reminderTime },
+          options: { time: reminderTime, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone },
           nextRunAt: computeNextRunAt(reminderTime),
         });
+        await mutate("reminders");
       }
 
       const updatedUser = await api.patch("/auth/me", { onboardingComplete: true });

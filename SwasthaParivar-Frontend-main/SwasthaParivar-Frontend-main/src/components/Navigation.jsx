@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   ArrowRight,
   Bell,
@@ -71,14 +71,15 @@ const Navigation = ({ variant = "app" }) => {
   } = useFamilyStore();
   const { sidebarCollapsed, setSidebarCollapsed } = useUIStore();
   const location = useLocation();
+  const navigate = useNavigate();
   const isPublic = variant === "public";
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
   const [pushStatus, setPushStatus] = useState("loading");
 
   useEffect(() => {
-    getSubscriptionStatus().then(setPushStatus);
-  }, []);
+    if (user) getSubscriptionStatus().then(setPushStatus);
+  }, [user, location.pathname]);
 
   const handleSubscribePush = async () => {
     const result = await subscribePush();
@@ -116,6 +117,10 @@ const Navigation = ({ variant = "app" }) => {
       : selectedMember?.name || household?.name || "All family";
 
   const handleScopeChange = (value) => {
+    if (location.pathname.startsWith("/health")) {
+      const id = value === "self" ? selfMember?._id : value;
+      navigate(id && id !== "family" ? `/health/${id}` : "/health", { replace: true });
+    }
     if (value === "self") {
       setSelectedMember(selfMember || null);
       setActiveView("self", { selfMember });
@@ -223,7 +228,7 @@ const Navigation = ({ variant = "app" }) => {
           >
             <option value="family">All family</option>
             {selfMember ? <option value="self">My profile</option> : null}
-            {members.map((member) => (
+            {members.filter(member => member._id !== selfMember?._id || selectedMember?._id === member._id && activeView !== "self").map((member) => (
               <option key={member._id} value={member._id}>
                 {member.name}
               </option>
@@ -349,7 +354,7 @@ const Navigation = ({ variant = "app" }) => {
             >
               <option value="family">All family</option>
               {selfMember ? <option value="self">My profile</option> : null}
-              {members.map((member) => (
+              {members.filter(member => member._id !== selfMember?._id || selectedMember?._id === member._id && activeView !== "self").map((member) => (
                 <option key={member._id} value={member._id}>
                   {member.name}
                 </option>

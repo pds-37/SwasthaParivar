@@ -13,35 +13,27 @@ const plans = [
     features: [
       "Unlimited family profiles during launch",
       "Full health history during launch",
-      "Unlimited AI health chats during launch",
-      "AI report analysis and trend alerts during launch",
+      "Local health chat and document text extraction",
+      "Optional AI processing with permission",
     ],
   },
   {
     name: "Pro",
-    price: "Coming soon",
-    subtitle: "Premium family care is on the way",
+    price: "30 days by referral",
+    subtitle: "Apply a friend’s referral code in Settings.",
     features: [
-      "Unlimited family members",
-      "Unlimited AI health chats",
-      "Full health history",
-      "AI report analysis",
-      "Trend alerts and premium tools",
+      "Both accounts receive 30 days of Pro",
+      "All core tools remain available on Free",
+      "No payment or automatic renewal",
     ],
     featured: true,
-    comingSoon: true,
   },
   {
-    name: "Family",
-    price: "Coming soon",
-    subtitle: "Shared-household billing is on the way",
-    features: [
-      "Everything in Pro",
-      "Shared family workspace",
-      "Supports up to 5 users",
-      "Ideal for coordinated caregiving",
-    ],
-    comingSoon: true,
+    name: "Family sharing",
+    price: "Included",
+    subtitle: "Invite someone to a shared household.",
+    features: ["Family profiles", "Shared care reminders", "Household reports"],
+    path: "/family",
   },
 ];
 
@@ -67,9 +59,9 @@ const Pricing = () => (
         <Sparkles size={16} />
         Pricing
       </span>
-      <h1 className="text-h1">Choose the plan that matches your family's care rhythm.</h1>
+      <h1 className="text-h1">Free access and family sharing</h1>
       <p className="text-body-lg">
-        Core features are unlocked during launch while paid plans and household billing are being finalized.
+        Core features are available for free. Family invitations and referral codes serve different purposes.
       </p>
       <div style={{ display: "flex", flexWrap: "wrap", gap: "0.75rem" }}>
         <Button as={Link} to="/dashboard" leftIcon={<HeartHandshake size={16} />}>
@@ -122,11 +114,10 @@ const Pricing = () => (
 
           <Button
             as={Link}
-            to="/settings"
-            variant={plan.featured && !plan.comingSoon ? "primary" : "secondary"}
-            disabled={plan.comingSoon}
+            to={plan.path || "/settings"}
+            variant={plan.featured ? "primary" : "secondary"}
           >
-            {plan.comingSoon ? "Coming soon" : plan.featured ? "Choose Pro" : "Review in settings"}
+            {plan.path ? "Manage family" : plan.featured ? "Apply a referral" : "Review in settings"}
           </Button>
         </article>
       ))}

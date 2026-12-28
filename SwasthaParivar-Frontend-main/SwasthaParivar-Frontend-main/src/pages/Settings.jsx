@@ -1,17 +1,19 @@
+import { useProviders } from "../hooks/useProviders";
+import { clearSessionData } from "../lib/swr-cache";
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Bell, Copy, Download, Gift, Link2, Moon, Shield, Sparkles, SunMedium, Trash2, UserCircle2, Users } from "lucide-react";
 
 import { useAuth } from "../components/auth-context";
 import ProfileAvatar from "../components/common/ProfileAvatar";
-import { Button, Input, Modal, Select, Toggle } from "../components/ui";
+import { Button, Input, Modal, Toggle } from "../components/ui";
 import api, { apiClient } from "../lib/api";
 import { buildJoinHouseholdPath, normalizeInviteCode } from "../lib/householdInvites";
 import notify from "../lib/notify";
 import { useFeatureFlags } from "../hooks/useFeatureFlags";
 import { useThemeMode } from "../theme/theme-context";
 import { trackEvent } from "../utils/analytics";
-import { getSubscriptionStatus, subscribePush, testPush } from "../hooks/usePush";
+import { getSubscriptionStatus, subscribePush, unsubscribePush, testPush } from "../hooks/usePush";
 import "./Settings.css";
 
 const Settings = () => {
@@ -19,18 +21,39 @@ const Settings = () => {
   const navigate = useNavigate();
   const { preference, setThemePreference } = useThemeMode();
   const { privacyPolicyVersion } = useFeatureFlags();
-  const [notificationSettings, setNotificationSettings] = useState({
-    familyReminders: true,
-    medicine: true,
-    vaccination: true,
-    reports: true,
-  });
+  const providers = useProviders();
+  const [saving, setSaving] = useState(false);
+  const saveSettings = async (changes) => {
+    setSaving(true);
+    try {
+      updateUser(await api.patch("/auth/me", changes));
+    } catch {
+      notify.error("Could not save settings. Your previous settings still apply.");
+    } finally {
+      setSaving(false);
+    }
+  };
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [referralCodeInput, setReferralCodeInput] = useState("");
   const [applyingReferral, setApplyingReferral] = useState(false);
   const [householdInviteCode, setHouseholdInviteCode] = useState("");
   const [exportingData, setExportingData] = useState(false);
   const [deletingAccount, setDeletingAccount] = useState(false);
+  const [digest, setDigest] = useState("");
+  const loadWeekly = async () => {
+    try {
+      const result = await api.get("/notifications/weekly");
+      setDigest(result.summary || "No readings or overdue reminders in the past week.");
+    } catch {
+      setDigest("Could not load this household’s weekly summary.");
+    }
+  };
+  React.useEffect(() => {
+    if (window.location.hash === "#weekly") {
+      loadWeekly();
+      document.getElementById("weekly")?.scrollIntoView();
+    }
+  }, []);
   const [pushStatus, setPushStatus] = useState("loading");
 
   React.useEffect(() => {
@@ -132,8 +155,8 @@ const Settings = () => {
       trackEvent("account_deleted", {
         plan: currentPlan,
       });
-      localStorage.removeItem("user");
-      localStorage.removeItem("token");
+      localStorage.removeItem("remedy_favs:" + user.id);
+      clearSessionData();
       navigate("/", { replace: true });
       window.location.reload();
     } catch (error) {
@@ -230,21 +253,15 @@ const Settings = () => {
                 </strong>
                 <p>
                   {currentPlan === "free"
-                    ? "Launch access currently includes unlimited AI chats, family profiles, and AI report tools while paid plans are being finalized."
-                    : "Premium care is unlocked for your account, including AI reports and deeper history access."}
+                    ? "Family profiles, care schedules and reports are included. External AI requires a configured provider and your consent."
+                    : "Your Pro status is active. All core tools are available on all plans during launch."}
                 </p>
               </div>
               <Button
                 variant={currentPlan === "free" ? "primary" : "secondary"}
-                onClick={() =>
-                  window.dispatchEvent(
-                    new CustomEvent("show-upgrade-prompt", {
-                      detail: { feature: "plan" },
-                    })
-                  )
-                }
-                >
-                {currentPlan === "free" ? "See upcoming plans" : "Review plans"}
+                onClick={() => navigate("/pricing")}
+              >
+                Review plans
               </Button>
             </div>
 
@@ -357,56 +374,28 @@ const Settings = () => {
           <section className="settings-section card">
             <div className="settings-section__head">
               <div>
-                <h2 className="text-h4">Notifications</h2>
+                <h2 id="weekly" className="text-h4">Notifications</h2>
                 <p className="text-body-sm muted-copy">Tune which reminder types stay active.</p>
               </div>
             </div>
 
             <div className="settings-toggle-list">
-              <Toggle
-                label="Family reminders"
-                helperText="Enable daily household scheduling prompts."
-                checked={notificationSettings.familyReminders}
-                onChange={(event) =>
-                  setNotificationSettings((previous) => ({
-                    ...previous,
-                    familyReminders: event.target.checked,
-                  }))
-                }
-              />
-              <Toggle
-                label="Medicine reminders"
-                helperText="Alert for medication schedules and missed doses."
-                checked={notificationSettings.medicine}
-                onChange={(event) =>
-                  setNotificationSettings((previous) => ({
-                    ...previous,
-                    medicine: event.target.checked,
-                  }))
-                }
-              />
-              <Toggle
-                label="Vaccinations"
-                helperText="Show family immunization and preventive-care prompts."
-                checked={notificationSettings.vaccination}
-                onChange={(event) =>
-                  setNotificationSettings((previous) => ({
-                    ...previous,
-                    vaccination: event.target.checked,
-                  }))
-                }
-              />
-              <Toggle
-                label="Report processing"
-                helperText="Notify when uploaded reports are ready with AI summaries."
-                checked={notificationSettings.reports}
-                onChange={(event) =>
-                  setNotificationSettings((previous) => ({
-                    ...previous,
-                    reports: event.target.checked,
-                  }))
-                }
-              />
+              {[
+                ["familyReminders", "General reminders", "Checkups, follow-ups and other schedules."],
+                ["medicine", "Medicine reminders", "Your medication schedule."],
+                ["vaccination", "Vaccinations", "Scheduled immunization reminders."],
+                ["reports", "Report processing", "Let me know when a document review finishes."],
+                ["trends", "Trend notifications", "Send a push when household readings show a trend."],
+                ["weekly", "Weekly digest", "Notify me when a new weekly summary is ready."],
+                ...(providers.email ? [["email", "Email digest", "Email the weekly household summary to your account address through SendGrid."]] : []),
+              ].map(([key, label, helperText]) => (
+                <Toggle key={key} label={label} helperText={helperText}
+                  disabled={saving}
+                  checked={user?.preferences?.notifications?.[key] ?? ["medicine", "vaccination", "familyReminders"].includes(key)}
+                  onChange={event => saveSettings({ notifications: { [key]: event.target.checked } })} />
+              ))}
+              <Button variant="secondary" onClick={loadWeekly}>View this week’s summary</Button>
+              {digest && <p style={{ whiteSpace: "pre-wrap" }} aria-live="polite">{digest}</p>}
             </div>
           </section>
 
@@ -418,15 +407,15 @@ const Settings = () => {
               </div>
             </div>
 
-            <Select label="Reminder visibility" defaultValue="household">
-              <option value="household">Household only</option>
-              <option value="member">By selected member</option>
-            </Select>
-
-            <Select label="Data retention" defaultValue="standard">
-              <option value="standard">Standard retention</option>
-              <option value="extended">Extended history</option>
-            </Select>
+            <Toggle label="Allow external AI processing"
+              helperText="Allow Gemini to receive your prompts, relevant family health history, and any documents or audio you submit for analysis. You can withdraw permission here."
+              disabled={saving || (!providers.gemini && !user.aiConsent?.granted)}
+              checked={Boolean(user.aiConsent?.granted)}
+              onChange={event => saveSettings({ aiConsent: event.target.checked })} />
+            <p className="text-body-sm muted-copy">
+              {providers.gemini ? (user.aiConsent?.granted ? "Gemini enabled" : "Local processing selected") :
+                "No external AI provider configured. Local guidance and text extraction are available."}
+            </p>
 
             <div className="settings-privacy-note">
               <strong>Your Data Rights (DPDP Act 2023)</strong>
@@ -465,9 +454,13 @@ const Settings = () => {
                     Enable notifications
                   </Button>
                 ) : (
-                  <Button variant="secondary" size="sm" onClick={testPush} leftIcon={<Sparkles size={14} />}>
+                  <><Button variant="secondary" size="sm" onClick={testPush} leftIcon={<Sparkles size={14} />}>
                     Send test notification
                   </Button>
+                  <Button variant="secondary" size="sm" onClick={async () => {
+                    await unsubscribePush();
+                    setPushStatus("unsubscribed");
+                  }}>Disconnect</Button></>
                 )}
               </div>
             </div>

@@ -1,7 +1,7 @@
 import express from "express";
 import multer from "multer";
 import auth from "../middleware/auth.js";
-import { analyzeReport, downloadReport, listReports, uploadReport, deleteReport } from "../controllers/reportController.js";
+import { reportLink, analyzeReport, downloadReport, listReports, uploadReport, deleteReport } from "../controllers/reportController.js";
 import { requireFeature } from "../middleware/planGuard.js";
 import { validate } from "../middleware/validate.js";
 import {
@@ -30,6 +30,7 @@ router.post(
   requireFeature("reportAiAnalysis"),
   analyzeReport
 );
+router.get("/:id/link", validate(reportParamsSchema, "params"), reportLink);
 router.get(
   "/:id/download",
   auth,

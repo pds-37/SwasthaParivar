@@ -913,3 +913,10 @@
     top: var(--space-5);
   }
 }
+.chat-comparison {
+  margin: 1rem 0 .5rem;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+}
+.chat-comparison summary { cursor: pointer; font-weight: var(--weight-semibold); }

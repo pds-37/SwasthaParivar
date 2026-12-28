@@ -1,3 +1,4 @@
+import { useProviders } from "../hooks/useProviders";
 import React, { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
@@ -121,6 +122,7 @@ const Auth = () => {
   const { login, signup } = useAuth();
   const { mode, toggleTheme } = useThemeMode();
   const [searchParams, setSearchParams] = useSearchParams();
+  const providers = useProviders();
   const [isLogin, setIsLogin] = useState(true);
   const [showMobileForm, setShowMobileForm] = useState(() =>
     Boolean(searchParams.get("from") || searchParams.get("authError"))
@@ -268,7 +270,7 @@ const Auth = () => {
     nextParams.set("from", buildJoinHouseholdPath(nextCode));
     nextParams.set("mode", isLogin ? "signin" : "signup");
     setSearchParams(nextParams, { replace: true });
-    setInviteNotice("Invite code saved. Continue below and we'll join the family right after auth.");
+    setInviteNotice("Invite code saved. Sign in to review and accept the invitation.");
     trackEvent("household_invite_code_captured", {
       entrypoint: "auth",
       invite_code: nextCode,
@@ -458,6 +460,7 @@ const Auth = () => {
             </Button>
           </form>
 
+          {providers.google && <>
           <div className="auth-divider">
             <span>or continue with</span>
           </div>
@@ -473,11 +476,12 @@ const Auth = () => {
             </p>
           )}
 
+          </>}
           <div className="auth-invite-card">
             <div className="auth-invite-card__copy">
               <span className="auth-card-label">Family invite</span>
               <h3>Have an invite code?</h3>
-              <p>Paste it here so this account joins the right family immediately after sign-in.</p>
+              <p>Enter a household code to review the invitation after sign-in.</p>
             </div>
 
             <div className="auth-invite-card__actions">

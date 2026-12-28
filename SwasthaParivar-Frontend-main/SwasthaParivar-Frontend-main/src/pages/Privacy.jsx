@@ -54,9 +54,10 @@ const Privacy = () => {
           <section className="legal-section">
             <h2 className="text-h4">AI and uploaded health reports</h2>
             <p>
-              If you upload reports or ask AI care questions, the content may be processed by
-              integrated AI services to classify reports, summarize medical details, and generate
-              health-related responses. Users should avoid uploading irrelevant personal documents.
+              Local text extraction runs on the app server. If you allow external AI in Settings,
+              prompts, relevant family health history, attachments and recorded audio for transcription
+              may be sent to Gemini. You can withdraw permission for future requests. Your browser’s
+              own voice recognition may use its own speech service.
             </p>
           </section>
 

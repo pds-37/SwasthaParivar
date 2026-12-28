@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 const MAX_MEMBER_AVATAR_LENGTH = 700000;
 
 const metricEntrySchema = new mongoose.Schema({
+  source: { type: String, enum: ["bluetooth"] },
   value: { type: mongoose.Schema.Types.Mixed, required: true },
   date: { type: String, required: true },
 }, { _id: false });

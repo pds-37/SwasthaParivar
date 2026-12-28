@@ -364,78 +364,6 @@ const resolveQueryIntent = (query = "") => {
   };
 };
 
-const ageBandFromAge = (age = 0) => {
-  if (age > 0 && age < 2) return "under2";
-  if (age >= 2 && age <= 5) return "2to5";
-  if (age >= 6 && age <= 12) return "6to12";
-  if (age >= 60) return "60plus";
-  return "adult";
-};
-
-const getDosageProfile = (age = 0) => {
-  const ageBand = ageBandFromAge(age);
-
-  switch (ageBand) {
-    case "under2":
-      return {
-        ageBand,
-        label: "Under 2 years",
-        multiplier: 0.1,
-        short: "Only very gentle, clinician-approved options.",
-        detail: "Avoid honey and strong spices. Use pediatric guidance before trying any ingestible home remedy.",
-        serving: "A few safe sips only if already clinician-approved",
-      };
-    case "2to5":
-      return {
-        ageBand,
-        label: "2-5 years",
-        multiplier: 0.25,
-        short: "Use 1/4 adult dose.",
-        detail: "Keep flavors mild and start with small portions.",
-        serving: "About 1/4 cup or 1-2 teaspoons, depending on the remedy",
-      };
-    case "6to12":
-      return {
-        ageBand,
-        label: "6-12 years",
-        multiplier: 0.5,
-        short: "Use 1/2 adult dose.",
-        detail: "Choose milder preparations and avoid over-spicing.",
-        serving: "About 1/2 cup or half an adult portion",
-      };
-    case "60plus":
-      return {
-        ageBand,
-        label: "60+ years",
-        multiplier: 0.75,
-        short: "Use 3/4 adult dose with extra caution.",
-        detail: "Start smaller if digestion is delicate or medicines are already active.",
-        serving: "About 3/4 cup or 3/4 of an adult portion",
-      };
-    default:
-      return {
-        ageBand,
-        label: "Adult",
-        multiplier: 1,
-        short: "Use the full adult dose.",
-        detail: "Standard adult portion unless a clinician has advised otherwise.",
-        serving: "1 cup or 1 adult portion",
-      };
-  }
-};
-
-const getMostConservativeDosage = (signals = []) => {
-  const dosageProfiles = signals
-    .map((signal) => signal?.dosage)
-    .filter((profile) => profile && Number.isFinite(profile.multiplier));
-
-  if (!dosageProfiles.length) return getDosageProfile(0);
-
-  return dosageProfiles.reduce((lowest, profile) =>
-    profile.multiplier < lowest.multiplier ? profile : lowest
-  );
-};
-
 const formatListSummary = (items = [], emptyLabel = "None saved") => {
   if (!items.length) return emptyLabel;
   return items.map(titleCase).join(", ");
@@ -452,80 +380,6 @@ const splitSymptoms = (value = "") =>
 const hasIngredient = (ingredients = [], pattern) =>
   ingredients.some((ingredient) => pattern.test(normalizeText(ingredient)));
 
-const getRemedyFormat = (remedy) => {
-  const haystack = `${remedy?.name || ""} ${(remedy?.steps || []).join(" ")}`.toLowerCase();
-  if (/gargle/.test(haystack)) return "gargle";
-  if (/massage|oil pulling|topical|rinse/.test(haystack)) return "external";
-  if (/shot/.test(haystack)) return "shot";
-  if (/snack|eat/.test(haystack)) return "food";
-  return "drink";
-};
-
-const buildDosageGuidance = (remedy, dosageProfile) => {
-  const format = getRemedyFormat(remedy);
-
-  if (format === "gargle") {
-    return {
-      short: "Use warm, not hot, water for gargling.",
-      detail: `${dosageProfile.label}: 1 to 2 gentle gargles at a time. Do not swallow unless the recipe clearly says so.`,
-    };
-  }
-
-  if (format === "external") {
-    return {
-      short: "Small external application only.",
-      detail: `${dosageProfile.label}: test a small amount first and stop if there is irritation.`,
-    };
-  }
-
-  if (format === "shot") {
-    if (dosageProfile.ageBand === "under2") {
-      return {
-        short: "Avoid concentrated shots in children under 2.",
-        detail: "Use pediatric guidance instead of concentrated remedy shots.",
-      };
-    }
-
-    if (dosageProfile.ageBand === "2to5") {
-      return {
-        short: "About 1/4 tablespoon at a time.",
-        detail: "Keep it very mild and avoid sharp or spicy shots.",
-      };
-    }
-
-    if (dosageProfile.ageBand === "6to12") {
-      return {
-        short: "About 1/2 tablespoon at a time.",
-        detail: "Start with a smaller portion if the taste is strong.",
-      };
-    }
-
-    if (dosageProfile.ageBand === "60plus") {
-      return {
-        short: "About 3/4 tablespoon at a time.",
-        detail: "Start smaller if digestion is sensitive or medicines are active.",
-      };
-    }
-
-    return {
-      short: "About 1 tablespoon at a time.",
-      detail: "Use the standard adult portion unless told otherwise.",
-    };
-  }
-
-  if (format === "food") {
-    return {
-      short: dosageProfile.short,
-      detail: `${dosageProfile.label}: use ${dosageProfile.serving}.`,
-    };
-  }
-
-  return {
-    short: dosageProfile.short,
-    detail: `${dosageProfile.label}: use ${dosageProfile.serving}.`,
-  };
-};
-
 const buildMemberSignal = (member) => {
   const health = member?.health || {};
   const bp = parseBloodPressure(getLatestEntry(health.bloodPressure)?.value);
@@ -538,7 +392,7 @@ const buildMemberSignal = (member) => {
   const allergies = normalizeList(member?.allergies);
   const medications = normalizeList(member?.medications);
   const avoidedIngredients = normalizeList(member?.baselinePreferences?.avoidedIngredients);
-  const dosage = getDosageProfile(age);
+
   const recommendedTags = [];
   const concerns = [];
 
@@ -621,7 +475,7 @@ const buildMemberSignal = (member) => {
   });
 
   const profileBullets = [
-    age > 0 ? `Age ${age} (${dosage.label.toLowerCase()} dosing)` : "Age not saved",
+    age > 0 ? `Age ${age}` : "Age not saved",
     `Conditions: ${formatListSummary(conditions)}`,
     `Allergies: ${formatListSummary(allergies)}`,
     `Medications: ${formatListSummary(medications)}`,
@@ -635,7 +489,7 @@ const buildMemberSignal = (member) => {
     memberId: member?._id || "family",
     memberName: member?.name || "Family member",
     age,
-    dosage,
+
     conditions,
     allergies,
     medications,
@@ -716,7 +570,6 @@ export const buildRemedyContext = (members = [], selectedMemberId = "family") =>
       ? `${signals.length || members.length || 0} saved profiles`
       : focusMembers[0]?.name || "Selected member";
 
-  const defaultDosage = getMostConservativeDosage(signals);
   const profileCheckedText =
     selectedMemberId === "family"
       ? `Checked ${signals.length || members.length || 0} saved family profiles before ranking remedies.`
@@ -737,7 +590,7 @@ export const buildRemedyContext = (members = [], selectedMemberId = "family") =>
     allergies: unique(signals.flatMap((signal) => signal.allergies)),
     medications: unique(signals.flatMap((signal) => signal.medications)),
     avoidedIngredients: unique(signals.flatMap((signal) => signal.avoidedIngredients)),
-    dosageProfile: defaultDosage,
+
     profileCheckedText,
     riskCount: unique(summaryPills).length,
     clearProfile:
@@ -885,7 +738,7 @@ export const decorateRemedyForContext = (remedy, context, query = "") => {
   const searchableText = `${nameText} ${symptomsText} ${ingredientsText} ${tags.join(" ").toLowerCase()}`;
   const reasons = [];
   const safety = evaluateRemedySafety(remedy, context);
-  let score = Number(remedy.rating || 0);
+  let score = 0;
   let queryMatchScore = 0;
 
   context.recommendedTags.forEach((tag) => {
@@ -931,7 +784,7 @@ export const decorateRemedyForContext = (remedy, context, query = "") => {
     if (!tagSet.has(titleCase(tag))) return;
     score += 5;
     queryMatchScore += 5;
-    reasons.push(`${tag} is the closest safe match for this search`);
+    reasons.push(`${tag} is the closest match for this search`);
   });
 
   queryIntent.keywords.forEach((keyword) => {
@@ -948,12 +801,11 @@ export const decorateRemedyForContext = (remedy, context, query = "") => {
     score -= 100;
   }
 
-  const dosage = buildDosageGuidance(remedy, context.dosageProfile);
   const targetSymptoms = buildTargetSymptoms(remedy);
   const activeIngredients = buildActiveIngredients(remedy.ingredients || []);
   const familyAwareTag =
     safety.status === "safe"
-      ? `Safe for ${context.focusLabel.toLowerCase()}`
+      ? `Profile match · ${context.focusLabel}`
       : safety.status === "caution"
         ? `Use with caution for ${context.focusLabel.toLowerCase()}`
         : `Not suitable for ${context.focusLabel.toLowerCase()}`;
@@ -972,7 +824,7 @@ export const decorateRemedyForContext = (remedy, context, query = "") => {
       familyAwareTag,
       activeIngredients,
       targetSymptoms,
-      dosage,
+
       matchesActiveTag: false,
       fallbackMatch: false,
     },
@@ -999,7 +851,7 @@ export const buildCatalog = (remedies, context, query = "", activeTag = "All") =
     .filter((remedy) => remedy.insight.safetyStatus !== "avoid")
     .sort((a, b) => {
       if (b.insight.score !== a.insight.score) return b.insight.score - a.insight.score;
-      return Number(b.rating || 0) - Number(a.rating || 0);
+      return a.name.localeCompare(b.name);
     });
 
   if (!normalizedQuery && activeTag === "All") {
@@ -1049,16 +901,6 @@ export const buildCatalog = (remedies, context, query = "", activeTag = "All") =
         results.push(remedy);
       }
     });
-  }
-
-  if (!results.length) {
-    return decorated.slice(0, 6).map((remedy) => ({
-      ...remedy,
-      insight: {
-        ...remedy.insight,
-        fallbackMatch: true,
-      },
-    }));
   }
 
   return results.map((remedy) => ({

@@ -1,3 +1,4 @@
+import { IANAZone } from "luxon";
 import { z } from "zod";
 import { objectIdSchema, paginationSchema } from "./commonSchemas.js";
 
@@ -18,25 +19,31 @@ export const reminderParamsSchema = z.object({
 
 export const reminderListQuerySchema = paginationSchema;
 
-export const reminderBodySchema = z.object({
+const reminderFields = z.object({
   title: z.string().trim().min(2).max(120),
-  description: z.string().trim().max(500).optional().default(""),
+  description: z.string().trim().max(500),
   category: categorySchema,
   memberId: objectIdSchema.optional().nullable(),
-  frequency: frequencySchema.default("once"),
+  frequency: frequencySchema,
   options: z
     .object({
       weekday: z.coerce.number().int().min(0).max(6).optional(),
       dayOfMonth: z.coerce.number().int().min(1).max(31).optional(),
-      time: z.string().regex(/^\d{2}:\d{2}$/, "Time must be HH:MM").optional(),
-    })
-    .optional()
-    .default({}),
+      timeZone: z.string().refine(zone => IANAZone.isValidZone(zone), "Invalid time zone").optional(),
+      time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Time must be HH:MM").optional(),
+    }),
   nextRunAt: z.string().datetime("Invalid datetime"),
-  meta: z.record(z.string(), z.any()).optional().default({}),
+  meta: z.record(z.string(), z.any()),
 });
 
-export const updateReminderSchema = reminderBodySchema.partial().refine(
+export const reminderBodySchema = reminderFields.extend({
+  description: reminderFields.shape.description.default(""),
+  frequency: frequencySchema.default("once"),
+  options: reminderFields.shape.options.default({}),
+  meta: reminderFields.shape.meta.default({}),
+});
+
+export const updateReminderSchema = reminderFields.partial().extend({ active: z.boolean().optional() }).refine(
   (value) => Object.keys(value).length > 0,
   "Provide at least one field to update"
 );

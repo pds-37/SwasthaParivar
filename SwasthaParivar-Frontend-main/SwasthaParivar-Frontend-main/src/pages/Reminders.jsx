@@ -6,14 +6,15 @@ import ReminderCard from "../components/ReminderCard";
 import { Button, EmptyState, Modal, PullToRefresh, Skeleton } from "../components/ui";
 import { useReminders } from "../hooks/useReminders";
 import notify from "../lib/notify";
-import { readReminderDraft, saveReminderDraft } from "../lib/reminderDraft";
+import { clearReminderDraft, readReminderDraft, saveReminderDraft } from "../lib/reminderDraft";
 import { useFamilyStore } from "../store/family-store";
 import "./Reminders.css";
 
 const startOfDay = (value) => new Date(value.getFullYear(), value.getMonth(), value.getDate());
 
-const buildMobileWeek = () => {
-  const today = startOfDay(new Date());
+const buildMobileWeek = selected => {
+  const today = startOfDay(selected);
+  today.setDate(today.getDate() - today.getDay());
   return Array.from({ length: 7 }, (_, index) => {
     const date = new Date(today);
     date.setDate(today.getDate() + index);
@@ -21,8 +22,7 @@ const buildMobileWeek = () => {
   });
 };
 
-const buildMonthGrid = () => {
-  const now = new Date();
+const buildMonthGrid = (now) => {
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
   const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0);
   const start = new Date(monthStart);
@@ -68,11 +68,11 @@ const toSuggestedDateTime = (hour) => {
   const next = new Date();
   next.setDate(next.getDate() + 1);
   next.setHours(hour, 0, 0, 0);
-  return next.toISOString().slice(0, 16);
+  return next;
 };
 
 const Reminders = () => {
-  const { members, selfMember, activeView, loading: membersLoading } = useFamilyStore();
+  const { members, selfMember, selectedMember, activeView, loading: membersLoading } = useFamilyStore();
   const { reminders: rawReminders, loading: remindersLoading, deleteReminder, mutate } = useReminders();
   const [viewMode, setViewMode] = useState("calendar");
   const [selectedDate, setSelectedDate] = useState(new Date());
@@ -91,13 +91,13 @@ const Reminders = () => {
       return decorated.filter((reminder) => reminder.memberId === selfMemberId);
     }
 
-    return decorated;
-  }, [activeView, members, rawReminders, selfMemberId]);
+    return selectedMember ? decorated.filter(item => item.memberId === selectedMember._id) : decorated;
+  }, [activeView, members, rawReminders, selfMemberId, selectedMember]);
 
   const overdue = useMemo(
     () =>
       reminders
-        .filter((item) => new Date(item.nextRunAt) < new Date())
+        .filter((item) => item.active !== false && new Date(item.nextRunAt) < new Date())
         .sort((first, second) => new Date(first.nextRunAt) - new Date(second.nextRunAt)),
     [reminders]
   );
@@ -110,12 +110,18 @@ const Reminders = () => {
     [reminders, selectedDate]
   );
 
-  const mobileWeek = useMemo(() => buildMobileWeek(), []);
-  const monthGrid = useMemo(() => buildMonthGrid(), []);
-  const monthLabel = useMemo(
-    () => new Date().toLocaleDateString("en-IN", { month: "long", year: "numeric" }),
-    []
-  );
+  const mobileWeek = useMemo(() => buildMobileWeek(selectedDate), [selectedDate]);
+  const monthGrid = useMemo(() => buildMonthGrid(selectedDate), [selectedDate]);
+  const monthLabel = selectedDate.toLocaleDateString("en-IN", { month: "long", year: "numeric" });
+  const changeMonth = delta => setSelectedDate(new Date(selectedDate.getFullYear(), selectedDate.getMonth() + delta, 1));
+  const createForDate = date => {
+    const next = startOfDay(date);
+    next.setHours(9);
+    const now = new Date();
+    if (next <= now) next.setTime(now.getTime() + 3600000);
+    saveReminderDraft({ nextRunAt: next, selectedMembers: selectedMember ? [selectedMember._id] : [] });
+    setShowCreate(true);
+  };
   const visibleReminders = useMemo(() => {
     const source = viewMode === "calendar" ? filteredByDate : reminders;
     return [...source].sort((first, second) => new Date(first.nextRunAt) - new Date(second.nextRunAt));
@@ -130,10 +136,16 @@ const Reminders = () => {
     }
   };
 
+  const shiftWeek = delta => {
+    const date = new Date(selectedDate);
+    date.setDate(date.getDate() + delta * 7);
+    setSelectedDate(date);
+  };
+
   const startSuggestedReminder = (suggestion) => {
     const selectedMembers =
-      activeView === "self" && selfMemberId
-        ? [selfMemberId]
+      selectedMember
+        ? [selectedMember._id]
         : members.length === 1
           ? [members[0]._id]
           : [];
@@ -153,7 +165,7 @@ const Reminders = () => {
     <div className="reminders-empty">
       <EmptyState
         type="reminders"
-        onAction={() => setShowCreate(true)}
+        onAction={() => createForDate(selectedDate)}
       />
       <div className="reminders-suggestions" aria-label="Suggested reminders">
         <span>Suggested reminders</span>
@@ -215,7 +227,7 @@ const Reminders = () => {
               </button>
             </div>
 
-            <Button leftIcon={<Plus size={18} />} onClick={() => setShowCreate(true)}>
+            <Button leftIcon={<Plus size={18} />} onClick={() => createForDate(selectedDate)}>
               Create reminder
             </Button>
           </div>
@@ -248,10 +260,16 @@ const Reminders = () => {
         {!loading && viewMode === "calendar" ? (
           <section className="reminders-calendar card">
             <div className="reminders-calendar__header">
+              <Button size="sm" variant="ghost" aria-label="Previous month" onClick={() => changeMonth(-1)}>‹</Button>
               <h2 className="text-h4">{monthLabel}</h2>
-              <span>{reminders.length} scheduled</span>
+              <Button size="sm" variant="ghost" aria-label="Next month" onClick={() => changeMonth(1)}>›</Button>
+              <Button size="sm" variant="secondary" onClick={() => setSelectedDate(new Date())}>Today</Button>
             </div>
 
+            <div className="reminders-week-navigation">
+              <Button size="sm" variant="ghost" onClick={() => shiftWeek(-1)}>Previous week</Button>
+              <Button size="sm" variant="ghost" onClick={() => shiftWeek(1)}>Next week</Button>
+            </div>
             <div className="reminders-mobile-week">
               {mobileWeek.map((date) => (
                 <button
@@ -275,7 +293,7 @@ const Reminders = () => {
                     key={date.toISOString()}
                     type="button"
                     className={`reminders-month-day ${active ? "is-active" : ""}`}
-                    onClick={() => setSelectedDate(date)}
+                    onClick={() => { setSelectedDate(date); if (!count && date >= startOfDay(new Date())) createForDate(date); }}
                     aria-label={`${date.toLocaleDateString("en-IN", {
                       day: "numeric",
                       month: "long",
@@ -343,11 +361,13 @@ const Reminders = () => {
           <CreateReminder
             existing={editing}
             refresh={() => {
+              clearReminderDraft();
               setShowCreate(false);
               setEditing(null);
               mutate();
             }}
             cancel={() => {
+              clearReminderDraft();
               setShowCreate(false);
               setEditing(null);
             }}

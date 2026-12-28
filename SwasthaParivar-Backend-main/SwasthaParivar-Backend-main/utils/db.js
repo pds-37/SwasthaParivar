@@ -12,6 +12,7 @@ export async function connectDB(uri) {
 
     await mongoose.connect(uri, {
       family: 4,
+      ...(process.env.LOCAL_JOURNAL === "true" && { writeConcern: { w: 1, j: true } }),
       serverSelectionTimeoutMS: 10000,
     });
 

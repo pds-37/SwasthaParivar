@@ -71,13 +71,16 @@ const familyReducer = (state, action) => {
             : state.activeView,
       };
     case "SET_SELECTED_MEMBER":
+      if (state.selectedMember === action.payload) return state;
       return {
         ...state,
+        selectedMemberId: null,
         selectedMember: action.payload,
       };
     case "SET_ACTIVE_VIEW":
       return {
         ...state,
+        selectedMemberId: null,
         activeView: action.payload.view === "self" ? "self" : "family",
         selectedMember:
           action.payload.view === "self"
@@ -127,6 +130,7 @@ export const FamilyStoreProvider = ({ children }) => {
   }, [members, state.selectedMember, state.selectedMemberId]);
 
   useEffect(() => {
+    if (householdLoading) return;
     dispatch({
       type: "SET_HOUSEHOLD",
       payload: {
@@ -136,17 +140,17 @@ export const FamilyStoreProvider = ({ children }) => {
         pendingInvites,
       },
     });
-  }, [household, memberships, pendingInvites, selfMember]);
+  }, [household, householdLoading, memberships, pendingInvites, selfMember]);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
+    if (typeof window === "undefined" || loading || householdLoading) return;
     localStorage.setItem("sp_active_view", state.activeView);
     if (state.selectedMember?._id) {
       localStorage.setItem("sp_selected_member_id", state.selectedMember._id);
     } else {
       localStorage.removeItem("sp_selected_member_id");
     }
-  }, [state.activeView, state.selectedMember]);
+  }, [state.activeView, state.selectedMember, loading, householdLoading]);
 
   const value = useMemo(
     () => ({

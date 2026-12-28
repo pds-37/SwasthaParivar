@@ -1,4 +1,5 @@
 import express from "express";
+import monitoring from "./monitoring.js";
 import healthRecordController from "../controllers/HealthRecordController.js";
 import { validate } from "../middleware/validate.js";
 import {
@@ -8,6 +9,7 @@ import {
 } from "../validations/healthSchemas.js";
 
 const router = express.Router();
+router.use(monitoring);
 
 router.post(
   "/:memberId",

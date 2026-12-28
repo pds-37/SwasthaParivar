@@ -4,6 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "test": "node --test monitoring.test.js",
     "dev": "vite",
     "build": "vite build",
     "analyze:bundle": "vite-bundle-visualizer --output bundle-stats.html --open false",

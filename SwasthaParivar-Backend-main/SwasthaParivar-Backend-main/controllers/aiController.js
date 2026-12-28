@@ -1,3 +1,5 @@
+import { appHelp } from "../services/ai/appHelp.js";
+import { canUseGemini, reviewDocument } from "../services/ai/processing.js";
 import mongoose from "mongoose";
 import Reminder from "../models/remindermodel.js";
 import AIInsight from "../models/aiinsightmodel.js";
@@ -6,7 +8,8 @@ import { generateGeminiText } from "../services/ai/geminiService.js";
 import aiContextService from "../services/ai/aiContextService.js";
 import householdService from "../services/household/HouseholdService.js";
 import mlInferenceClient from "../services/ml/mlInferenceClient.js";
-import { evaluateClinicalRules } from "../services/ai/clinicalRulesEngine.js";
+import { buildHealthTrends } from "../services/health/healthTrendService.js";
+import { evaluateClinicalRules, researchSummary } from "../services/ai/clinicalRulesEngine.js";
 import { sendError, sendSuccess } from "../utils/apiResponse.js";
 import { buildPaginationMeta, parsePagination } from "../utils/pagination.js";
 import { logger } from "../utils/logger.js";
@@ -27,10 +30,6 @@ function parseJsonResponse(rawText) {
   } catch (err) {
     return {};
   }
-}
-
-function escapeRegex(value = "") {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 function normalizeAudioMimeType(value = "") {
@@ -659,20 +658,11 @@ function summarizeMember(member) {
   return [headline, ...details.map((item) => `  ${item}`)].join("\n");
 }
 
-async function buildConversationContext(userId, selectedMember) {
+export async function buildConversationContext(userId, selectedMember, memberId) {
   const normalized = String(selectedMember || "").trim();
   const lowered = normalized.toLowerCase();
 
-  if (!normalized || lowered === "self") {
-      return {
-        focusLabel: normalized || "Self",
-        memberId: null,
-        summary:
-          "No saved family-member profile is selected. Give general guidance, stay cautious, and ask for age, conditions, allergies, medications, or vitals if they are needed to personalize advice.",
-      };
-  }
-
-  if (["family", "whole family", "all", "household"].includes(lowered)) {
+  if (!memberId && ["family", "whole family", "all", "household"].includes(lowered)) {
     const householdMembers = await householdService.listHouseholdMembers(userId);
     const members = householdMembers.map((member) =>
       typeof member.toObject === "function" ? member.toObject() : member
@@ -694,7 +684,14 @@ async function buildConversationContext(userId, selectedMember) {
     };
   }
 
-  const memberDoc = await householdService.findHouseholdMemberByName(userId, normalized);
+  let memberDoc;
+  if (memberId) {
+    memberDoc = (await householdService.findAccessibleMember(userId, memberId)).member;
+  } else if (!normalized || lowered === "self") {
+    memberDoc = (await householdService.ensureUserHouseholdContext(userId))?.selfMember;
+  } else {
+    memberDoc = await householdService.findHouseholdMemberByName(userId, normalized);
+  }
   const member = memberDoc?.toObject ? memberDoc.toObject() : memberDoc;
 
   if (!member) {
@@ -711,6 +708,7 @@ async function buildConversationContext(userId, selectedMember) {
   return {
     focusLabel: member.name,
     memberId: member._id,
+    memberData: member,
     summary: healthSummary,
   };
 }
@@ -752,18 +750,11 @@ function normalizeHistory(history = []) {
     });
 }
 
-function buildAdvisorPrompt({ message, member, history, context, mlAnalysis }) {
+function buildAdvisorPrompt({ message, member, history, context }) {
   const historyBlock = normalizeHistory(history);
 
-  const mlBlock = mlAnalysis && mlAnalysis.available ? `
-MACHINE LEARNING & CLINICAL RULES ENGINE INTEGRATION:
-- Random Forest Clinical Risk Prediction: ${mlAnalysis.rfRisk} (Calibrated Probability: ${((mlAnalysis.logisticProbability || 0) * 100).toFixed(1)}%)
-- Decision Tree Rule Path Explanation: ${Array.isArray(mlAnalysis.decisionPath) ? mlAnalysis.decisionPath.join(" => ") : mlAnalysis.decisionPath}
-- Clinical Rules Engine Triage Verdict: ${mlAnalysis.verdict} (${mlAnalysis.reasoning || "Consensus confirmed"})
-CRITICAL INSTRUCTION FOR GEMINI: You must NEVER calculate, guess, or override medical risk severity yourself. Your task is strictly to explain the Random Forest result, Logistic probability, Decision Tree explanation, and Clinical Rules Engine verdict above in clear, supportive, and patient-friendly language.` : "";
-
   return `
-You are SwasthaParivar AI, a highly intelligent and empathetic family health advisor.${mlBlock}
+You are SwasthaParivar AI, a careful family health advisor.
 
 Goal: Provide expert-level health guidance, connect family vitals/history, and maintain perfect context in multi-turn conversations.
 
@@ -803,6 +794,10 @@ const buildReminderScope = (householdId, userId) => ({
 });
 
 export const transcribeVoiceInput = async (req, res) => {
+  if (!canUseGemini(req.user)) {
+    return sendError(res, { status: 422, code: "VOICE_DISABLED",
+      message: "Audio transcription needs a configured AI provider and consent in Settings. You can type your message." });
+  }
   const normalizedMimeType = normalizeAudioMimeType(req.body?.mimeType);
 
   if (!SUPPORTED_AUDIO_MIME_TYPES.has(normalizedMimeType)) {
@@ -883,6 +878,14 @@ export const chatWithAI = async (req, res) => {
       });
     }
 
+    const urgent = evaluateClinicalRules({ message });
+    if (urgent.level === "EMERGENCY") {
+      return sendSuccess(res, { data: {
+        reply: urgent.actions.join(" "), riskLevel: urgent.level, mlAnalysis: urgent.mlAnalysis,
+      } });
+    }
+    const help = appHelp(message);
+    if (help) return sendSuccess(res, { data: { ...help, appHelp: true } });
     const hasHistory = Array.isArray(history) && history.length > 0;
     const isHealthQuery = isHealthScopeQuery(message);
     
@@ -899,6 +902,12 @@ export const chatWithAI = async (req, res) => {
       });
     }
 
+    if (!canUseGemini(req.user) && (isUpdateQuery(message) || isDeleteQuery(message) || isReminderQuery(message))) {
+      return sendSuccess(res, { data: {
+        reply: "Open Reminders to create, edit or remove a schedule and confirm its date and time.",
+        fallback: true,
+      } });
+    }
     if (isUpdateQuery(message)) {
       return handleUpdateReminder(message, req.userId, res);
     }
@@ -913,7 +922,7 @@ export const chatWithAI = async (req, res) => {
 
     let context;
     try {
-      context = await buildConversationContext(req.userId, member);
+      context = await buildConversationContext(req.userId, member, req.body.memberId);
     } catch {
       context = {
         focusLabel: member || "Whole Family",
@@ -922,48 +931,24 @@ export const chatWithAI = async (req, res) => {
           "Saved household context could not be loaded for this account right now. Give careful general guidance and ask short follow-up questions when personalization matters.",
       };
     }
-    let mlAnalysis = null;
-    try {
-      const mlResponse = await mlInferenceClient.requestMlPrediction({
-        userId: req.userId,
-        memberId: context.memberId || req.body.memberId || null,
-        member: context.memberData || {},
-        latestVitals: context.latestVitals || {}
-      });
-      const clinicalEvaluation = evaluateClinicalRules({
-        message,
-        member: context.memberData || {},
-        mlPrediction: mlResponse,
-        userId: req.userId
-      });
-      mlAnalysis = clinicalEvaluation.mlAnalysis;
-    } catch (mlErr) {
-      logger.warn({ error: mlErr?.message }, "ML inference request skipped or offline - defaulting to deterministic clinical rules");
-    }
-
-    const prompt = buildAdvisorPrompt({ message, member, history, context, mlAnalysis });
+    const profile = context.memberData || {};
+    const rules = evaluateClinicalRules({ message, member: profile, trends: buildHealthTrends(profile) });
+    const mlAnalysis = researchSummary(await mlInferenceClient.requestMlPrediction({
+      userId: req.userId, member: context.memberData,
+    }));
+    // Never reuse a response from another person or a prior set of readings.
+    const prompt = buildAdvisorPrompt({ message, member, history, context });
     let reply;
     let isFallback = false;
     let isQuotaExhausted = false;
-
-    // 1. Try Cache Lookup First (Last 24 hours)
-    const recentInsight = await AIInsight.findOne({
-      sourceMessage: { $regex: new RegExp(`^${escapeRegex(message)}$`, "i") },
-      memberLabel: context.focusLabel,
-      createdAt: { $gt: new Date(Date.now() - 24 * 60 * 60 * 1000) },
-    }).sort({ createdAt: -1 });
-
-    if (recentInsight?.adviceSummary) {
-      reply = recentInsight.adviceSummary;
-      logger.info({ route: "ai-chat", userId: req.userId, cacheHit: true }, "Serving cached AI reply");
-    } else {
-      try {
-        reply = await generateWithGemini(prompt, { mode: "chat" });
-      } catch (geminiError) {
+    try {
+      if (!canUseGemini(req.user)) throw new Error("Local chat mode");
+      reply = await generateWithGemini(prompt, { mode: "chat" });
+    } catch (geminiError) {
       isFallback = true;
       isQuotaExhausted = Boolean(geminiError?.isQuotaExhausted);
       reply = buildRuleBasedHealthReply(message, context);
-      logger.warn({
+      if (canUseGemini(req.user)) logger.warn({
         route: "ai-chat",
         userId: req.userId,
         isFallback: true,
@@ -972,7 +957,6 @@ export const chatWithAI = async (req, res) => {
           message: geminiError?.message || "Gemini failed, using fallback",
         },
       });
-      }
     }
 
     try {
@@ -996,6 +980,7 @@ export const chatWithAI = async (req, res) => {
       data: {
         reply,
         mlAnalysis,
+        riskLevel: rules.level,
         ...(isFallback ? { fallback: true } : {}),
         ...(isQuotaExhausted ? { quotaExceeded: true } : {}),
       },
@@ -1070,24 +1055,12 @@ export const analyzeAttachment = async (req, res) => {
 
     let review;
     try {
-      review = await triageHealthAttachment({
-        base64Data: imageData,
-        mimeType,
-        fileName,
-        memberLabel: member,
+      review = await reviewDocument(req, Buffer.from(imageData, "base64"), triageHealthAttachment, {
+        mimeType, fileName, memberLabel: member,
       });
-    } catch (triageError) {
-      logger.warn({ route: "ai-attachment", error: triageError.message });
-      review = {
-        summary: "I'm having trouble analyzing images right now due to high server load. Please describe your health report or medicine in text, or try uploading it again later.",
-        attachmentType: "other",
-        isHealthReport: false,
-        isMedicineImage: false,
-        confidence: "low",
-        reason: "AI attachment analysis is temporarily unavailable.",
-        documentType: "",
-        medicineName: "",
-      };
+    } catch {
+      return sendError(res, { status: 422, code: "TEXT_UNAVAILABLE",
+        message: "Could not extract readable text. Try a clearer image or an unlocked PDF." });
     }
 
     return sendSuccess(res, {

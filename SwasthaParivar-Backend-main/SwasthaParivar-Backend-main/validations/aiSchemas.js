@@ -2,6 +2,7 @@ import { z } from "zod";
 import { objectIdSchema, paginationSchema } from "./commonSchemas.js";
 
 export const aiChatSchema = z.object({
+  memberId: objectIdSchema.optional().nullable(),
   message: z.string().trim().min(1).max(4000),
   member: z.string().trim().max(120).optional(),
   history: z
@@ -65,6 +66,11 @@ export const aiMemoryBodySchema = z.object({
       ts: z.number().optional(),
       attachment: z.string().max(2_000_000).optional().nullable(),
       riskLevel: z.string().trim().max(32).optional().nullable(),
+      comparison: z.object({
+        classCode: z.number().int().min(0).max(2),
+        accuracy: z.number().min(0).max(1),
+        baseline: z.number().min(0).max(1),
+      }).optional().nullable(),
       triageSummary: z
         .object({
           tier: z.string().trim().max(32).optional(),

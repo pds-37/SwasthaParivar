@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 const DEFAULT_LANGUAGE = "en-IN";
 const MAX_RECORDING_MS = 15000;
@@ -124,12 +124,12 @@ export function useVoiceInput({ onResult, onError, transcribeAudio } = {}) {
     errorRef.current?.(message, details);
   };
 
-  const clearStopTimer = () => {
+  const clearStopTimer = useCallback(() => {
     if (stopTimerRef.current) {
       window.clearTimeout(stopTimerRef.current);
       stopTimerRef.current = null;
     }
-  };
+  }, []);
 
   const cleanupRecognition = () => {
     if (!recognitionRef.current) {
@@ -142,7 +142,7 @@ export function useVoiceInput({ onResult, onError, transcribeAudio } = {}) {
     recognitionRef.current = null;
   };
 
-  const cleanupRecording = async () => {
+  const cleanupRecording = useCallback(async () => {
     clearStopTimer();
 
     if (processorRef.current) {
@@ -169,13 +169,14 @@ export function useVoiceInput({ onResult, onError, transcribeAudio } = {}) {
       }
       audioContextRef.current = null;
     }
-  };
+  }, [clearStopTimer]);
 
   const hasSpeechRecognition =
     typeof window !== "undefined" &&
     ("SpeechRecognition" in window || "webkitSpeechRecognition" in window);
 
   const hasAudioCapture =
+    Boolean(transcribeAudio) &&
     typeof window !== "undefined" &&
     typeof navigator !== "undefined" &&
     Boolean(navigator.mediaDevices?.getUserMedia) &&
@@ -416,7 +417,7 @@ export function useVoiceInput({ onResult, onError, transcribeAudio } = {}) {
       cleanupRecognition();
       void cleanupRecording();
     },
-    []
+    [cleanupRecording]
   );
 
   return {

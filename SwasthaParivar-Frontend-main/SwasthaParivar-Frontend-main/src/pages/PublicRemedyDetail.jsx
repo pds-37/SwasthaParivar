@@ -33,14 +33,7 @@ export default function PublicRemedyDetail() {
     "description": remedy.description,
     "recipeIngredient": remedy.ingredients,
     "recipeInstructions": remedy.steps.map(step => ({ "@type": "HowToStep", "text": step })),
-    "prepTime": `PT${remedy.timeMins}M`,
-    "aggregateRating": {
-      "@type": "AggregateRating",
-      "ratingValue": remedy.rating,
-      "bestRating": "5",
-      "worstRating": "1",
-      "ratingCount": "150"
-    }
+    "prepTime": `PT${remedy.timeMins}M`
   };
 
   return (
@@ -96,8 +89,8 @@ export default function PublicRemedyDetail() {
               <div className="stat-card">
                 <ShieldCheck size={20} />
                 <div>
-                  <label>Rating</label>
-                  <strong>{remedy.rating} / 5.0</strong>
+                  <label>Steps</label>
+                  <strong>{remedy.steps.length}</strong>
                 </div>
               </div>
             </section>
@@ -151,7 +144,7 @@ export default function PublicRemedyDetail() {
 
                 <div className="promo-card">
                   <h3>Get Family-Aware Recommendations</h3>
-                  <p>Sign up to see which of these 2500+ remedies are safe for your specific family members based on age and conditions.</p>
+                  <p>Sign up to filter recipes using saved profiles and allergies.</p>
                   <Link to="/auth?mode=signup" className="lib-button">
                     Create Free Profile
                   </Link>

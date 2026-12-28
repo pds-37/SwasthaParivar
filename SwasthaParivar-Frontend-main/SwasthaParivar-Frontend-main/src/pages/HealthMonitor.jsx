@@ -4,6 +4,8 @@ import { Activity, Heart, Moon, Plus, Scale, Syringe, Waves, Footprints } from "
 
 import api from "../lib/api";
 import RecordTimeline from "../components/records/RecordTimeline";
+import HealthPatterns from "../components/records/HealthPatterns";
+import Monitoring, { AlertInbox, AlertStatus } from "../components/records/Monitoring";
 import { showUnlockedBadges } from "../lib/badges";
 import notify from "../lib/notify";
 import { Button, EmptyState, Input, Modal, Select, Skeleton } from "../components/ui";
@@ -22,16 +24,18 @@ const metrics = [
 const getDefaultValues = () =>
   metrics.reduce((accumulator, metric) => ({ ...accumulator, [metric.key]: "" }), {});
 
+const localTime = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+
 const HealthMonitor = () => {
   const navigate = useNavigate();
   const { id } = useParams();
-  const { members, selfMember, selectedMember, activeView, loading: familyLoading } = useFamilyStore();
-  const [selectedId, setSelectedId] = useState(id || "");
+  const { members, selfMember, selectedMember, activeView, setActiveView, refreshMembers, loading: familyLoading } = useFamilyStore();
   const [member, setMember] = useState(null);
   const [records, setRecords] = useState([]);
   const [memberLoading, setMemberLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
-  const [formDate, setFormDate] = useState(new Date().toISOString().slice(0, 16));
+  const [formDate, setFormDate] = useState(localTime);
+  const [checkIn, setCheckIn] = useState(null);
   const [formValues, setFormValues] = useState(getDefaultValues());
 
   const availableMembers = useMemo(() => {
@@ -47,21 +51,10 @@ const HealthMonitor = () => {
     return combined;
   }, [members, selfMember]);
 
-  useEffect(() => {
-    const preferredId =
-      id ||
-      (activeView === "self" ? selfMember?._id : selectedMember?._id) ||
-      availableMembers[0]?._id ||
-      "";
-
-    setSelectedId((previous) => {
-      if (previous && availableMembers.some((entry) => entry._id === previous)) {
-        return previous;
-      }
-
-      return preferredId;
-    });
-  }, [activeView, availableMembers, id, selectedMember?._id, selfMember?._id]);
+  // A personal view always follows the linked profile, even after a family deep link.
+  const selectedId = activeView === "self"
+    ? selfMember?._id || ""
+    : id || selectedMember?._id || availableMembers[0]?._id || "";
 
   useEffect(() => {
     let cancelled = false;
@@ -133,6 +126,14 @@ const HealthMonitor = () => {
     );
   }, [latestValues, records.length]);
 
+  const applyReading = (response) => {
+    if (!response?.member || response.member._id !== selectedId) return;
+    setMember((previous) => previous?._id === response.member._id ? response.member : previous);
+    setRecords(response.records || []);
+    setCheckIn({ id: selectedId, alert: response.alert });
+    refreshMembers();
+  };
+
   const handleSave = async () => {
     if (!selectedId) {
       notify.error("Select a family member first");
@@ -154,9 +155,7 @@ const HealthMonitor = () => {
         ),
       };
       const response = await api.post(`/health/${selectedId}`, payload);
-      const updatedMember = response?.member || member;
-      setMember(updatedMember);
-      setRecords(Array.isArray(response?.records) ? response.records : records);
+      applyReading(response);
       setShowModal(false);
       setFormValues(getDefaultValues());
       notify.success("Health snapshot saved");
@@ -196,7 +195,11 @@ const HealthMonitor = () => {
           <div className="health-header__actions">
             <Select
               value={selectedId}
-              onChange={(event) => setSelectedId(event.target.value)}
+              onChange={event => {
+                const member = availableMembers.find(entry => entry._id === event.target.value);
+                setActiveView("family", { selectedMember: member });
+                navigate(`/health/${event.target.value}`, { replace: true });
+              }}
               label={activeView === "self" ? "Profile" : "Member"}
               disabled={activeView === "self"}
             >
@@ -207,13 +210,14 @@ const HealthMonitor = () => {
                 </option>
               ))}
             </Select>
-            <Button leftIcon={<Plus size={18} />} onClick={() => setShowModal(true)} disabled={!member}>
+            <Button leftIcon={<Plus size={18} />} onClick={() => { setFormDate(localTime()); setShowModal(true); }} disabled={!member}>
               Log vitals
             </Button>
           </div>
         </section>
 
-        {!member ? (
+        <AlertInbox />
+        {!member || member._id !== selectedId ? (
           <EmptyState
             icon={<Waves size={18} />}
             heading={availableMembers.length === 0 ? "No health profiles yet" : "No member selected"}
@@ -225,6 +229,7 @@ const HealthMonitor = () => {
           />
         ) : (
           <>
+            <AlertStatus alert={checkIn?.id === selectedId ? checkIn.alert : null} />
             <section className="health-grid">
               {latestValues.map((metric) => (
                 <article key={metric.key} className="health-metric card">
@@ -253,6 +258,10 @@ const HealthMonitor = () => {
               <RecordTimeline records={records} />
             </section>
 
+            {member._id === selfMember?._id && (
+              <Monitoring key={member._id} member={member} onSave={applyReading} />
+            )}
+            <HealthPatterns key={"patterns-" + member._id} memberId={member._id} latest={records} />
             <div className={`health-content ${records.length === 0 ? "health-content--empty" : ""}`}>
               <section className="health-panel card">
                 <div className="section-header">
@@ -351,7 +360,7 @@ const HealthMonitor = () => {
                   [metric.key]: event.target.value,
                 }))
               }
-              placeholder={metric.unit}
+              placeholder={metric.key === "bloodPressure" ? "120/80" : metric.unit}
             />
           ))}
         </div>

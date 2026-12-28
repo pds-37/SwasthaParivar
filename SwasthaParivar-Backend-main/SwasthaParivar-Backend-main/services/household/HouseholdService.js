@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import mongoose from "mongoose";
+import { recentHistory } from "../health/historyWindow.js";
 
 import FamilyMember from "../../models/familymembermodel.js";
 import HouseholdInvite from "../../models/householdinvitemodel.js";
@@ -149,6 +150,7 @@ class HouseholdService {
     return {
       value: Number(value.toFixed(2)),
       date: date.toISOString(),
+      ...(metric === "heartRate" && entry.source === "bluetooth" ? { source: "bluetooth" } : {}),
     };
   }
 
@@ -159,15 +161,13 @@ class HouseholdService {
       const source = Array.isArray(health?.[metric]) ? health[metric] : [];
       const timeline = new Map();
 
-      source.slice(0, 365).forEach((entry) => {
+      source.forEach((entry) => {
         const normalizedEntry = this.normalizeMetricEntry(metric, entry);
         if (!normalizedEntry) return;
         timeline.set(normalizedEntry.date, normalizedEntry);
       });
 
-      normalized[metric] = Array.from(timeline.values()).sort(
-        (left, right) => new Date(left.date) - new Date(right.date)
-      );
+      normalized[metric] = recentHistory(timeline.values());
     }
 
     return normalized;
@@ -229,10 +229,10 @@ class HouseholdService {
       user: user._id,
       linkedUserId: user._id,
       managedByUserId: user._id,
-      name: this.normalizeText(user.fullName || member.name, { maxLength: 80 }) || "Self",
+      name: this.normalizeText(member.name || user.fullName, { maxLength: 80 }) || "Self",
       age: this.normalizeInteger(member.age, { min: 0, max: 120, fallback: 0 }),
       gender: this.normalizeEnum(member.gender, new Set(["male", "female", "other"]), "other"),
-      avatar: this.normalizeText(member.avatar, { maxLength: 200 }),
+      avatar: this.normalizeText(member.avatar, { maxLength: 700000 }),
       relation: "Self",
       health: this.normalizeHealthPayload(member.health),
       conditions: this.normalizeStringList(member.conditions, { maxItems: 10, maxLength: 60 }),
@@ -389,6 +389,8 @@ class HouseholdService {
       referralCount: Number(user.referralCount || 0),
       proExpiresAt: effectivePlan === "free" ? null : user.proExpiresAt || null,
       preferences: user.preferences || {},
+      badges: user.badges || [],
+      aiConsent: user.aiConsent || { granted: false },
       activeHouseholdId: context.household?._id || user.activeHouseholdId || null,
       primaryMemberProfileId:
         context.selfMember?._id || user.primaryMemberProfileId || null,

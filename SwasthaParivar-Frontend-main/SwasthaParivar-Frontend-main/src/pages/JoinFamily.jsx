@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { CheckCircle2, Link2, LoaderCircle, TriangleAlert } from "lucide-react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
@@ -13,75 +13,31 @@ const JoinFamily = () => {
   const { code } = useParams();
   const location = useLocation();
   const navigate = useNavigate();
-  const { user, loading } = useAuth();
+  const { user, loading, updateUser } = useAuth();
   const [status, setStatus] = useState("idle");
   const [message, setMessage] = useState("");
   const [isAlreadyMember, setIsAlreadyMember] = useState(false);
   const shouldSignIn = !loading && !user;
   const hasInvalidCode = !code;
 
-  useEffect(() => {
-    if (loading) {
-      return;
+  const acceptInvite = async () => {
+    setStatus("loading");
+    try {
+      const result = await api.post("/households/invitations/accept", { code });
+      setIsAlreadyMember(Boolean(result.alreadyMember));
+      setMessage(result.household?.name || "Your family workspace is ready.");
+      setStatus("success");
+      trackEvent(result.alreadyMember ? "household_join_already_member" : "household_join_completed");
+      localStorage.removeItem("sp_selected_member_id");
+      localStorage.setItem("sp_active_view", "family");
+      const session = await api.get("/auth/session");
+      updateUser(session.user);
+    } catch (error) {
+      setStatus("error");
+      setMessage(error.message || "This invite could not be accepted.");
+      trackEvent("household_join_failed");
     }
-
-    if (shouldSignIn || hasInvalidCode) {
-      return;
-    }
-
-    if (status !== "idle") {
-      return;
-    }
-
-    let cancelled = false;
-
-    const acceptInvite = async () => {
-      setStatus("loading");
-
-      try {
-        const result = await api.post("/households/invitations/accept", { code });
-        if (cancelled) return;
-
-        setStatus("success");
-        if (result?.alreadyMember) {
-          setIsAlreadyMember(true);
-          setMessage(
-            result?.household?.name
-              ? `You are already a member of ${result.household.name}.`
-              : "You are already a member of this household."
-          );
-          trackEvent("household_join_already_member", {
-            invite_code: code,
-            household_name: result?.household?.name || "",
-          });
-        } else {
-          setIsAlreadyMember(false);
-          setMessage(
-            result?.household?.name
-              ? `You have joined ${result.household.name}.`
-              : "You have joined the household successfully."
-          );
-          trackEvent("household_join_completed", {
-            invite_code: code,
-            household_name: result?.household?.name || "",
-          });
-        }
-      } catch (error) {
-        if (cancelled) return;
-        setStatus("error");
-        setMessage(error.message || "This invite could not be accepted.");
-        trackEvent("household_join_failed", {
-          invite_code: code,
-        });
-      }
-    };
-
-    acceptInvite();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [code, hasInvalidCode, loading, shouldSignIn, user, status]);
+  };
 
   const authRedirect = `/auth?mode=signin&from=${encodeURIComponent(
     `${location.pathname}${location.search}${location.hash}`
@@ -105,6 +61,16 @@ const JoinFamily = () => {
             </>
           ) : null}
 
+          {status === "idle" && user && !loading && !hasInvalidCode && (
+            <>
+              <h1 className="text-h3">Join this household?</h1>
+              <p>Joining with {user.email} connects your profile to this family. Household members can see shared health records, reminders and reports.</p>
+              <div className="join-family-card__actions">
+                <Button onClick={acceptInvite}>Join household</Button>
+                <Button variant="secondary" onClick={() => navigate("/dashboard")}>Cancel</Button>
+              </div>
+            </>
+          )}
           {shouldSignIn ? (
             <>
               <div className="join-family-card__icon">
@@ -112,15 +78,12 @@ const JoinFamily = () => {
               </div>
               <h1 className="text-h3">Sign in to join this household</h1>
               <p>
-                This invite link is valid, but we need to know which account should be connected to
-                the family workspace first.
+                Sign in to review the invitation before joining.
               </p>
               <div className="join-family-card__actions">
                 <Button
                   onClick={() => {
-                    trackEvent("household_join_requires_auth", {
-                      invite_code: code,
-                    });
+                    trackEvent("household_join_requires_auth");
                     navigate(authRedirect);
                   }}
                 >
@@ -141,8 +104,8 @@ const JoinFamily = () => {
               <h1 className="text-h3">{isAlreadyMember ? "Already a member" : "Household joined"}</h1>
               <p>{message}</p>
               <div className="join-family-card__actions">
-                <Button onClick={() => navigate("/dashboard")}>Go to dashboard</Button>
-                <Button variant="secondary" onClick={() => navigate("/family")}>
+                <Button onClick={() => window.location.assign("/dashboard")}>Go to dashboard</Button>
+                <Button variant="secondary" onClick={() => window.location.assign("/family")}>
                   Open family
                 </Button>
               </div>

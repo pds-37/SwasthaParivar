@@ -70,6 +70,10 @@ const messageSchema = new mongoose.Schema(
       type: String,
       default: null,
     },
+    comparison: {
+      type: new mongoose.Schema({ classCode: Number, accuracy: Number, baseline: Number }, { _id: false }),
+      default: null,
+    },
     triageSummary: {
       type: triageSummarySchema,
       default: null,

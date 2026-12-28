@@ -39,6 +39,7 @@ const reminderSchema = new mongoose.Schema({
     weekday: { type: Number },
     dayOfMonth: { type: Number },
     time: { type: String },
+    timeZone: { type: String },
   },
 
   nextRunAt: { type: Date, required: true },

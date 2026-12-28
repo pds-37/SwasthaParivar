@@ -76,7 +76,6 @@ const CreateReminder = ({ existing = null, refresh, cancel }) => {
   const [description, setDescription] = useState(existing?.description || existing?.note || "");
   const [category, setCategory] = useState(existing?.category || "medicine");
   const [frequency, setFrequency] = useState(existing?.frequency || "once");
-  const [time, setTime] = useState(existing?.options?.time || "09:00");
   const [nextRunAt, setNextRunAt] = useState(
     existing?.nextRunAt ? toLocalDateTimeValue(existing.nextRunAt) : ""
   );
@@ -133,6 +132,10 @@ const CreateReminder = ({ existing = null, refresh, cancel }) => {
       return;
     }
 
+    if (existing) {
+      setSelectedMembers([memberId]);
+      return;
+    }
     setSelectedMembers((previous) =>
       previous.includes(memberId)
         ? previous.filter((item) => item !== memberId)
@@ -143,15 +146,16 @@ const CreateReminder = ({ existing = null, refresh, cancel }) => {
 
   const analyzeReport = async (file) => {
     if (!file) return;
+    if (file.size > 10 * 1024 * 1024) return notify.error("Choose a file up to 10 MB.");
+    setReportSummary("");
+    setReportFileName("");
+    setReportPreview("");
 
     setReportBusy(true);
 
     try {
       const payload = await fileToBase64Payload(file);
-      setReportPreview(payload.preview);
-      setReportFileName(file.name);
-
-      if (file.type.startsWith("image/")) {
+      {
         const response = await api.post("/ai/attachments", {
           imageData: payload.data,
           mimeType: payload.mimeType,
@@ -164,9 +168,9 @@ const CreateReminder = ({ existing = null, refresh, cancel }) => {
           return;
         }
 
+        setReportFileName(file.name);
+        if (file.type.startsWith("image/")) setReportPreview(payload.preview);
         setReportSummary(response?.reply || "");
-      } else {
-        setReportSummary("Report attached successfully. PDF review will be validated when the reminder is saved.");
       }
     } catch {
       notify.error("Could not analyze the attached report");
@@ -189,12 +193,16 @@ const CreateReminder = ({ existing = null, refresh, cancel }) => {
       description,
       category,
       frequency,
-      options: { time },
+      options: {
+        time: nextRunAt.slice(11, 16),
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        dayOfMonth: new Date(nextRunAt).getDate(),
+        weekday: new Date(nextRunAt).getDay(),
+      },
       nextRunAt: new Date(nextRunAt).toISOString(),
       meta: {
         reportSummary,
         reportFileName,
-        reportPreview,
         syncToCalendar,
       },
     };
@@ -235,7 +243,7 @@ const CreateReminder = ({ existing = null, refresh, cancel }) => {
         window.open(
           buildGoogleCalendarUrl({
             title,
-            description: [description, reportSummary].filter(Boolean).join("\n\n"),
+            description,
             start: nextRunAt,
           }),
           "_blank",
@@ -294,12 +302,6 @@ const CreateReminder = ({ existing = null, refresh, cancel }) => {
           ))}
         </Select>
 
-        <Input
-          label="Preferred time"
-          type="time"
-          value={time}
-          onChange={(event) => setTime(event.target.value)}
-        />
 
         <div className="create-reminder-form__field create-reminder-form__field--wide">
           <span className="label-md">{activeView === "self" ? "Self profile" : "Family members"}</span>
@@ -340,7 +342,7 @@ const CreateReminder = ({ existing = null, refresh, cancel }) => {
             />
             <div>
               <strong>{reportBusy ? "Analyzing report..." : "Capture or upload a report"}</strong>
-              <p>Use camera or gallery so this reminder can carry AI-generated report context.</p>
+              <p>The reminder saves the extracted text or summary only.</p>
             </div>
             <span className="create-reminder-upload__icon">
               {reportBusy ? <LoaderCircle size={18} className="spin" /> : <Camera size={18} />}
@@ -401,7 +403,7 @@ const CreateReminder = ({ existing = null, refresh, cancel }) => {
           variant="primary"
           leftIcon={<CalendarPlus size={16} />}
           onClick={handleSubmit}
-          loading={saving}
+          disabled={reportBusy} loading={saving}
         >
           {existing ? "Update reminder" : "Create reminder"}
         </Button>

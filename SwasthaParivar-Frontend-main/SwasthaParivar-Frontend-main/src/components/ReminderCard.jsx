@@ -11,7 +11,7 @@ const getStatus = (nextRunAt) => {
 };
 
 const ReminderCard = ({ reminder, onDelete, onEdit }) => {
-  const status = getStatus(reminder.nextRunAt);
+  const status = reminder.active === false ? "ended" : getStatus(reminder.nextRunAt);
 
   return (
     <article className={`reminder-card card ${status === "missed" ? "is-overdue" : ""}`}>
@@ -30,7 +30,7 @@ const ReminderCard = ({ reminder, onDelete, onEdit }) => {
         </div>
 
         <span className={`badge ${status === "missed" ? "badge--danger" : "badge--success"}`}>
-          {status === "missed" ? "Missed" : "Upcoming"}
+          {status === "missed" ? "Due" : status === "ended" ? "Schedule ended" : "Upcoming"}
         </span>
       </div>
 
@@ -52,11 +52,14 @@ const ReminderCard = ({ reminder, onDelete, onEdit }) => {
         </span>
       </div>
 
+      {reminder.lastTriggeredAt && <p className="reminder-card__description">
+        Last scheduled alert {new Date(reminder.lastTriggeredAt).toLocaleString()}
+      </p>}
       {reminder.description ? <p className="reminder-card__description">{reminder.description}</p> : null}
 
       {reminder.meta?.reportSummary ? (
         <div className="reminder-card__summary">
-          <strong>AI report context</strong>
+          <strong>Report context</strong>
           <p>{reminder.meta.reportSummary}</p>
         </div>
       ) : null}
@@ -73,7 +76,7 @@ const ReminderCard = ({ reminder, onDelete, onEdit }) => {
             window.open(
               buildGoogleCalendarUrl({
                 title: reminder.title,
-                description: [reminder.description, reminder.meta?.reportSummary].filter(Boolean).join("\n\n"),
+                description: reminder.description,
                 start: reminder.nextRunAt,
               }),
               "_blank",

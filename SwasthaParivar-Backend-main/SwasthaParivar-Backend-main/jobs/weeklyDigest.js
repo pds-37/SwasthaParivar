@@ -35,7 +35,7 @@ const collectWeeklyHealthDays = (member, weekAgo) => {
     const entries = Array.isArray(member?.health?.[metric]) ? member.health[metric] : [];
     entries.forEach((entry) => {
       const date = new Date(entry?.date);
-      if (Number.isNaN(date.getTime()) || date < weekAgo) {
+      if (Number.isNaN(date.getTime()) || date < weekAgo || date > new Date()) {
         return;
       }
 
@@ -121,7 +121,9 @@ async function generateDigest(user) {
 async function runWeeklyDigest() {
   logger.info({ route: "weekly-digest" }, "Weekly digest run started");
 
-  const users = await User.find({}).select("email pushSubscription activeHouseholdId");
+  const users = await User.find({ $or: [
+    { "preferences.notifications.weekly": true }, { "preferences.notifications.email": true },
+  ] }).select("email preferences pushSubscriptions activeHouseholdId");
 
   for (const user of users) {
     try {
@@ -131,12 +133,11 @@ async function runWeeklyDigest() {
       }
 
       await Promise.allSettled([
-        sendPush(user, "SwasthaParivar - Weekly Health Digest", digest.split("\n")[0]),
-        sendEmail({
+        user.preferences.notifications.weekly && sendPush(user, "Weekly digest", "Your weekly summary is ready.", { url: "/settings#weekly" }),
+        user.preferences.notifications.email && sendEmail({
           to: user.email,
           subject: "SwasthaParivar Weekly Health Digest",
           text: digest,
-          html: `<pre style="font-family:inherit;white-space:pre-wrap">${digest}</pre>`,
         }),
       ]);
     } catch (error) {

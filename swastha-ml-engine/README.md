@@ -1,47 +1,44 @@
-# SwasthaParivar Machine Learning Engine (Python FastAPI Microservice)
+# SwasthaParivar research service
 
-## Architectural Role & Design Rationale
-The `swastha-ml-engine` microservice is a lightweight, low-latency supervised machine learning inference engine designed to natively enrich the **SwasthaParivar Healthcare Ecosystem** without breaking existing Node/Express APIs, MongoDB collections, or frontend workflows.
+Run these commands in this directory with Python 3.12 or newer. Retrain after changing the input contract or the scikit-learn version. Use only artifacts produced by a trusted training run.
 
-### Core Architectural Mandate: Neuro-Symbolic Integration
-This service adheres to a strict division of responsibilities across our healthcare decision stack:
-1. **Random Forest Classifier (Primary Model)**: Consumes multi-variable patient clinical telemetry (vitals, age, BMI, sleep, adherence, chronic conditions) to output an ordinal Risk Tier (`Low Risk / 0`, `Medium Risk / 1`, `High Risk / 2`).
-2. **Logistic Regression Estimator (Benchmark Validator)**: Consumes the identical feature vector independently to compute a calibrated, continuous log-odds progression probability ($0.0 \le P \le 1.0$) to benchmark against Random Forest assertions.
-3. **Decision Tree Classifier (Explainability Engine)**: Consumes the identical feature vector strictly to traverse its compiled decision nodes and output explicit human-readable Boolean branching rules (e.g., `Age > 60 -> Systolic BP > 140 -> High Risk`) for family physician review.
-4. **Symbolic Clinical Rules Engine (External Node Gateway)**: Remains the **absolute, final authority**. If a patient logs acute red-flag keywords (such as crushing chest pain or stroke signs), deterministic regular expression rules in Node immediately trigger emergency overrides regardless of what statistical probability this microservice computes.
-5. **Google Gemini (Narrative AI)**: Strictly restricted from performing risk math or improvising diagnostic scoring. Gemini ingests our verified ML outputs via System Instructions purely to translate mathematical findings into empathetic family dialogues.
-
----
-
-## Technical Justification & Trade-Offs (For Technical Interviews at Google, Microsoft, & Axtria)
-
-### 1. Why Decoupled Python FastAPI over Embedded Node.js ML Execution?
-* **Why Chosen**: Python holds the primary scientific ecosystem (`scikit-learn`, `numpy`, `pandas`, `joblib`). FastAPI on Uvicorn provides async ASGI performance with runtime Pydantic type validation.
-* **Why Alternatives Rejected**: Compiling JavaScript tree decision libraries or spawning internal Python shell child-processes inside Node/Express forces CPU-intensive matrix operations onto Node's single-threaded event loop (`libuv`). This introduces thread contention, inflating API response latencies for routine user actions and chat streaming.
-* **Trade-Offs**: Requires running an independent server container and introduces negligible loopback HTTP network latency ($\sim 2-5\text{ms}$).
-* **Architectural Gain**: Achieves clean fault domain isolation, predictable CPU scalability, and prevents out-of-memory V8 heap crashes in our primary Express application servers.
-
-### 2. Why Combine Random Forest + Logistic Regression + Decision Tree?
-* **Why Chosen**: Every medical algorithm presents structural blind spots. Random Forest achieves superior multi-class classification accuracy across non-linear vital sign interactions, but functions as a black box with uncalibrated probabilities. Logistic Regression delivers smooth probabilistic calibration ($P$) to assess algorithmic confidence. Decision Trees provide the step-by-step structural logic splits required by doctors to understand *why* an alarm triggered.
-* **Why Alternatives Rejected**: Using Random Forest alone leaves physicians blind to logical reasoning; using Decision Trees alone causes severe variance and prediction inaccuracies; using Deep Neural Networks requires massive compute overhead and resists verifiable explanation.
-* **Trade-Offs**: Demands coordinating three concurrent model evaluations per inference call and synchronizing training data across three Scikit-Learn estimators.
-
----
-
-## Scalability & Security Implications
-* **Stateless Horizontal Scaling**: The inference router loads immutable Scikit-Learn `.joblib` serialization artifacts into RAM at startup. Zero state is held between requests, enabling instant horizontal auto-scaling without database write locks.
-* **Zero-Trust Network Boundary**: The microservice is built to operate strictly within a private Virtual Private Cloud (VPC) network or local loopback interfaces. It does not persist raw Personally Identifiable Information (PII), discarding ephemeral clinical arrays immediately after calculating inference metrics.
-
----
-
-## Quick Execution Guide
-```bash
-# 1. Install scientific requirements
-pip install -r requirements.txt
-
-# 2. Run real public dataset ingestion & model training script (Executed in Phase 4)
+```sh
+python -m pip install -r requirements.txt
 python scripts/train_pipeline.py
-
-# 3. Start high-performance ASGI local production server
-uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+python -m unittest test_engine
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
+
+Keep this service on loopback or a private network. It does not implement user authentication. Express resolves the authorized profile and forwards the numerical inputs. Set `ML_SERVICE_URL` on the Express server if the service runs elsewhere.
+
+## Prediction contract
+
+`GET /health` reports whether the three classifiers and scaler are available. `POST /api/v1/predict` accepts the following shape. The gateway uses a fresh request identifier in the legacy `memberId` field. It does not send a database ID.
+
+```json
+{"memberId":"example","features":{"age_years":32,"systolic_mmhg":119}}
+```
+
+The input schema has changed. Upgrade the Node and Python services together. The former 17-field vector is rejected. The endpoint returns 422 for unsupported measurements and 503 for missing models. The Node client skips profiles with unknown age, children, and records without a paired blood pressure reading in the past 30 days. It uses the latest eligible timestamp and requires a parseable pressure pair. The current training ranges are 29–77 years and 80–200 mmHg. These are dataset bounds only.
+
+The training pipeline reads the bundled CSV, takes observed age and resting blood pressure, excludes missing or invalid rows and groups UCI targets 0, 1 and 2–4 into classes 0, 1 and 2. Home measurements may have different conditions. Identical age-pressure pairs stay on the same side of the split. The CSV has no patient identifiers to support patient-level validation. Of 920 rows, 860 remained, including 668 for training and 192 for evaluation.
+
+| Model | Accuracy | Balanced accuracy | Macro F1 |
+| --- | ---: | ---: | ---: |
+| Random forest | 46.88% | 45.89% | 0.4488 |
+| Logistic regression | 43.23% | 42.65% | 0.3938 |
+| Decision tree | 46.88% | 46.35% | 0.4603 |
+
+Always predicting the training majority class scored 44.27% on this split. The v2 forest uses 150 trees. Its depth, minimum leaf size and class weighting were chosen using macro F1 across five grouped folds of the training subset only. The selected configuration averaged 0.4461 macro F1. This evaluation uses the same holdout as the earlier model, so external validation is still needed. Neither these labels nor logistic scores establish individual medical risk. The tree path describes the separate decision tree. Both chat routes isolate these results from advice, medication decisions and triage. The legacy class strings remain in the gateway response for compatibility. The UI shows a collapsed research comparison with the holdout results.
+
+## PCA contract
+
+`POST /api/v1/projection` accepts up to 90 ordered rows of numerical readings. Express keeps dates locally and transmits only the last recorded value per measurement per UTC day. It splits a blood pressure pair into systolic and diastolic values.
+
+```json
+{"rows":[{"weight":63,"sleep":6},{"weight":62,"sleep":7},{"weight":64,"sleep":7}]}
+```
+
+The service selects the varying feature subset with the largest product of complete days and columns. It needs at least three complete days and two varying columns. It standardizes each column, fits PCA and returns up to three components with explained variance and original row indices. No missing values are invented. Coordinates may rotate or change sign after new data arrives because the basis is refitted.
+
+With ten previous complete days, a separate historical fit compares the latest complete point against earlier reconstruction errors and distances. Exceeding 1.5 times the previous maximum on either statistic triggers an exploratory chart annotation. The chart never triggers a caregiver notification. See [monitoring](../docs/monitoring.md) for the independent save-time checks.

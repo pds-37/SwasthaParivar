@@ -21,7 +21,10 @@ export const createMemberSchema = z.object({
   childSensitive: z.coerce.boolean().optional(),
 });
 
-export const updateMemberProfileSchema = createMemberSchema.partial().refine(
+export const updateMemberProfileSchema = createMemberSchema.partial().extend({
+  gender: z.enum(["male", "female", "other"]).optional(),
+  relation: z.string().trim().max(40).optional(),
+}).refine(
   (value) => Object.keys(value).length > 0,
   "Provide at least one profile field to update"
 );

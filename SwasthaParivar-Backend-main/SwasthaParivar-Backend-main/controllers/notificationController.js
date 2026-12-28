@@ -20,8 +20,10 @@ export const saveSubscription = async (req, res) => {
   try {
     const { subscription } = req.body;
     
-    // Add the subscription to the user's list if it doesn't already exist
-    // We check by the endpoint to avoid duplicate registrations for the same device
+    if (!pushEnabled) return sendError(res, { status: 503, code: "PUSH_DISABLED", message: "Push is unavailable." });
+    await User.updateMany({ "pushSubscriptions.endpoint": subscription.endpoint }, {
+      $pull: { pushSubscriptions: { endpoint: subscription.endpoint } },
+    });
     await User.findByIdAndUpdate(req.userId, {
       $addToSet: { pushSubscriptions: subscription },
     });
@@ -39,6 +41,17 @@ export const saveSubscription = async (req, res) => {
   }
 };
 
+export const unsubscribe = async (req, res) => {
+  await User.findByIdAndUpdate(req.userId, {
+    $pull: { pushSubscriptions: { endpoint: req.body.subscription.endpoint } },
+  });
+  return sendSuccess(res, { data: { subscribed: false } });
+};
+
+export const subscriptionStatus = (req, res) => sendSuccess(res, { data: {
+  subscribed: pushEnabled && req.user.pushSubscriptions.some(item => item.endpoint === req.body.subscription.endpoint),
+} });
+
 export const testNotification = async (req, res) => {
   try {
     const user = await User.findById(req.userId);
@@ -50,16 +63,17 @@ export const testNotification = async (req, res) => {
       });
     }
 
-    await sendPush(
+    const sent = await sendPush(
       user,
       "Test Notification 🔔",
       "If you see this, your SwasthaParivar notifications are working perfectly!",
       {
         url: "/settings",
-        image: "https://swasthaparivar.app/og-preview.png",
+        icon: "/notification-icon.png",
       }
     );
 
+    if (!sent) return sendError(res, { status: 503, code: "PUSH_FAILED", message: "No device accepted the test notification." });
     return sendSuccess(res, { message: "Test notification sent" });
   } catch (err) {
     return sendError(res, {
@@ -115,6 +129,7 @@ export async function sendPush(user, title, body, data = {}) {
       $pull: { pushSubscriptions: { endpoint: { $in: expiredEndpoints } } }
     });
   }
+  return sendResults.some((entry) => entry.status === "fulfilled" && !entry.value?.error);
 }
 
 export default webpush;

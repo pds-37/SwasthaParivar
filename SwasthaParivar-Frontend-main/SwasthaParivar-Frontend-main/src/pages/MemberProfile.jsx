@@ -50,8 +50,8 @@ const MemberProfile = () => {
         const [memberData, healthData, remindersData, insightsData] = await Promise.all([
           api.get(`/members/${id}`),
           api.get(`/health/${id}`).catch(() => []),
-          api.get("/reminders").catch(() => []),
-          api.get("/ai/insights", { params: { memberId: id } }).catch(() => []),
+          api.all("/reminders").catch(() => []),
+          api.all("/ai/insights", { params: { memberId: id } }).catch(() => []),
         ]);
 
         if (!cancelled) {

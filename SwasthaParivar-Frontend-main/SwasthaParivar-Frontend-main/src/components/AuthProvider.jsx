@@ -1,5 +1,7 @@
+import { unsubscribePush } from "../hooks/usePush";
 import React, { useEffect, useReducer } from "react";
 import { useNavigate } from "react-router-dom";
+import { clearSessionData } from "../lib/swr-cache";
 import api from "../lib/api";
 import { AuthContext } from "./auth-context";
 import AppLoader from "./AppLoader";
@@ -76,6 +78,13 @@ export const AuthProvider = ({ children }) => {
 
   useEffect(() => {
     let cancelled = false;
+    localStorage.removeItem("swastha-swr-cache");
+    const onStorage = (event) => {
+      if (event.key !== "user") return;
+      const previousId = event.oldValue && JSON.parse(event.oldValue)?.id;
+      if (previousId !== parseStoredUser().user?.id) window.location.reload();
+    };
+    window.addEventListener("storage", onStorage);
 
     const bootstrap = async () => {
       dispatch({ type: "AUTH_LOADING", payload: true });
@@ -97,6 +106,7 @@ export const AuthProvider = ({ children }) => {
         try {
           const data = await api.get("/auth/session", { skipAuth: true });
           if (!cancelled && data?.user) {
+            if (parseStoredUser().user?.id !== data.user.id) clearSessionData();
             localStorage.removeItem("token");
             localStorage.setItem("user", JSON.stringify(data.user));
             dispatch({
@@ -120,11 +130,8 @@ export const AuthProvider = ({ children }) => {
           }
 
           if (!cancelled) {
-            if (!(isRecoverableBootstrapError(error) && hasStoredUser)) {
-              localStorage.removeItem("token");
-              localStorage.removeItem("user");
-              dispatch({ type: "AUTH_CLEAR" });
-            }
+            clearSessionData();
+            dispatch({ type: "AUTH_CLEAR" });
 
             dispatch({ type: "AUTH_LOADING", payload: false });
           }
@@ -138,6 +145,7 @@ export const AuthProvider = ({ children }) => {
 
     return () => {
       cancelled = true;
+      window.removeEventListener("storage", onStorage);
     };
   }, []);
 
@@ -154,7 +162,7 @@ export const AuthProvider = ({ children }) => {
     typeof value === "string" && value.startsWith("/") ? value : "/dashboard";
 
   const setAuthenticatedState = (data) => {
-    localStorage.removeItem("token");
+    clearSessionData();
     localStorage.setItem("user", JSON.stringify(data.user));
     dispatch({
       type: "AUTH_SET",
@@ -209,14 +217,14 @@ export const AuthProvider = ({ children }) => {
   };
 
   const logout = async () => {
+    await unsubscribePush().catch(() => {});
     try {
       await api.post("/auth/logout", {}, { skipAuth: true });
     } catch {
       // Clear client state even if the request fails.
     }
 
-    localStorage.removeItem("user");
-    localStorage.removeItem("token");
+    clearSessionData();
     resetAnalytics();
     dispatch({ type: "AUTH_CLEAR" });
     navigate("/");

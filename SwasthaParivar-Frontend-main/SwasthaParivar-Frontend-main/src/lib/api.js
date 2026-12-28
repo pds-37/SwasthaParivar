@@ -1,4 +1,5 @@
 import axios from "axios";
+import { clearSessionData } from "./swr-cache";
 import notify from "./notify";
 import { captureFrontendError } from "./sentry";
 import { getFriendlyError } from "../utils/errorHandler";
@@ -47,6 +48,13 @@ export const apiClient = axios.create({
 });
 
 let refreshPromise = null;
+
+export function refreshSession() {
+  refreshPromise ??= apiClient.post("/auth/refresh", {}, {
+    headers: { "x-skip-auth": "true" },
+  }).finally(() => { refreshPromise = null; });
+  return refreshPromise;
+}
 
 apiClient.interceptors.request.use((config) => {
   const nextConfig = { ...config };
@@ -97,21 +105,11 @@ apiClient.interceptors.response.use(
       originalRequest.__retry = true;
 
       try {
-        refreshPromise =
-          refreshPromise ||
-          apiClient.post(
-            "/auth/refresh",
-            {},
-            {
-              headers: { "x-skip-auth": "true" },
-            }
-          );
-
-        await refreshPromise;
-        refreshPromise = null;
+        await refreshSession();
+        delete originalRequest.headers?.Authorization;
         return apiClient(originalRequest);
-      } catch {
-        refreshPromise = null;
+      } catch (failure) {
+        if (failure.status !== 401) throw failure;
       }
     }
 
@@ -119,11 +117,10 @@ apiClient.interceptors.response.use(
       status === 401 &&
       typeof window !== "undefined" &&
       !window.location.pathname.startsWith("/auth") &&
-      !isAuthBootstrap
+      !isAuthBootstrap && !isAuthEntry && !isRefreshRequest && localStorage.getItem("user")
     ) {
-      localStorage.removeItem("token");
-      localStorage.removeItem("user");
-      window.location.assign("/auth");
+      clearSessionData();
+      window.location.assign("/auth?mode=signin");
     }
 
     if (upgradeRequired && typeof window !== "undefined") {
@@ -134,7 +131,7 @@ apiClient.interceptors.response.use(
       );
     }
 
-    if (status === 429) {
+    if (status === 429 && !originalRequest.suppressErrorToast) {
       notify.error(friendlyMessage);
     }
 
@@ -193,6 +190,17 @@ const request = async (endpoint, options = {}) => {
 
 const api = {
   request,
+  async all(endpoint, options = {}) {
+    const results = [];
+    for (let page = 1; ; page++) {
+      const { data: response } = await apiClient.get(endpoint, {
+        ...options, params: { ...options.params, page, limit: 50 },
+      });
+      if (!Array.isArray(response.data)) return response.data;
+      results.push(...response.data);
+      if (!response.data.length || !(results.length < response.meta?.total)) return results;
+    }
+  },
   get(endpoint, options = {}) {
     return request(endpoint, { ...options, method: "GET" });
   },

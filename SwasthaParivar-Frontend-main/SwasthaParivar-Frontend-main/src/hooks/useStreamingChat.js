@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { buildApiUrl, apiClient } from "../lib/api";
+import { buildApiUrl, refreshSession } from "../lib/api";
 
 const parseSseChunk = (buffer, onEvent) => {
   let workingBuffer = buffer;
@@ -48,13 +48,18 @@ export function useStreamingChat() {
     });
   };
 
-  const sendMessage = async (params, isRetry = false) => {
-    const { message, memberId, collectedData, chatHistory, language } = params;
-    
-    if (!isRetry) {
-      setIsStreaming(true);
-      resetStreaming();
+  const sendMessage = async (params) => {
+    setIsStreaming(true);
+    resetStreaming();
+    try {
+      return await stream(params);
+    } finally {
+      setIsStreaming(false);
     }
+  };
+
+  const stream = async (params, isRetry = false) => {
+    const { message, memberId, collectedData, chatHistory, language } = params;
 
     const response = await fetch(buildApiUrl("/ai/chat/stream"), {
       method: "POST",
@@ -65,8 +70,8 @@ export function useStreamingChat() {
 
     if (response.status === 401 && !isRetry) {
       try {
-        await apiClient.post("/auth/refresh", {}, { headers: { "x-skip-auth": "true" } });
-        return sendMessage(params, true);
+        await refreshSession();
+        return stream(params, true);
       } catch {
         // Refresh failed, propagate the 401
       }
@@ -83,7 +88,6 @@ export function useStreamingChat() {
         // Ignore JSON parsing errors for non-SSE failures.
       }
 
-      setIsStreaming(false);
       const error = new Error(errorMessage);
       error.status = response.status;
       error.data = errorData;
@@ -156,9 +160,10 @@ export function useStreamingChat() {
         });
       }
 
+      if (!finalResult.done) throw new Error("The connection ended before the reply was complete.");
       return finalResult;
     } finally {
-      setIsStreaming(false);
+      reader.releaseLock();
     }
   };
 

@@ -1,0 +1,63 @@
+.monitor-grid,
+.pattern-chart {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.monitor-panel {
+  display: grid;
+  min-width: 0;
+  align-content: start;
+  gap: var(--space-3);
+}
+
+.monitor-panel h2,
+.training-panel summary,
+.training-consent,
+.pattern-chart label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.monitor-panel h2 svg,
+.training-panel summary svg { color: var(--color-primary-strong); flex-shrink: 0; }
+.monitor-panel p, .monitor-panel small, .training-consent, .check-in p {
+  color: var(--color-text-secondary);
+  line-height: 1.55;
+  font-size: var(--text-sm);
+  margin: 0;
+}
+.monitor-panel > button { justify-self: start; }
+.monitor-panel small:empty { display: none; }
+.pulse-value { font-size: var(--text-3xl); font-variant-numeric: tabular-nums; }
+.training-panel summary { cursor: pointer; font-weight: var(--weight-semibold); }
+.training-panel summary::after { content: "+"; margin-left: auto; font-size: 1.4rem; }
+.training-panel[open] summary::after { content: "−"; }
+.training-panel[open] .monitor-panel { margin-top: var(--space-4); }
+.training-consent { align-items: baseline; }
+.training-consent input, .pattern-chart input { accent-color: var(--color-primary-strong); }
+.pattern-chart {
+  grid-template-columns: minmax(0, 1.65fr) minmax(13rem, 1fr);
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-sm);
+}
+.pattern-chart svg[role="img"] { width: 100%; color: var(--color-primary-strong); }
+.pattern-chart circle { cursor: pointer; }
+.pattern-chart text { font-size: 12px; fill: currentColor; }
+.pattern-chart > div { display: grid; gap: var(--space-2); }
+.pattern-chart input { min-width: 0; width: 100%; cursor: pointer; }
+.pattern-chart label { flex-wrap: wrap; }
+.pattern-share { display: grid; align-items: center; grid-template-columns: 3rem 1fr 4rem; gap: .5rem; }
+.pattern-share meter { width: 100%; }
+.check-in {
+  border-left: 4px solid var(--color-primary-strong);
+  background: color-mix(in srgb, var(--color-primary-strong) 8%, transparent);
+  padding: var(--space-4);
+  border-radius: .65rem;
+}
+@media (max-width: 720px) {
+  .monitor-grid, .pattern-chart { grid-template-columns: minmax(0, 1fr); }
+}

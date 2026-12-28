@@ -1,4 +1,4 @@
-const CACHE_NAME = "sp-v4";
+const CACHE_NAME = "sp-v5";
 const STATIC_ASSETS = [
   "/manifest.json",
   "/swastha_parivar_fast.svg",
@@ -42,7 +42,7 @@ self.addEventListener("activate", (event) => {
     caches.keys().then((keys) =>
       Promise.all(
         keys
-          .filter((key) => key !== CACHE_NAME)
+          .filter((key) => key.startsWith("sp-") && key !== CACHE_NAME)
           .map((key) => caches.delete(key))
       )
     )
@@ -55,39 +55,8 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  if (event.request.url.includes("/api/")) {
-    // Exclude AI streaming and authentication refresh from caching
-    if (event.request.url.includes("/api/ai/") || event.request.url.includes("/auth/refresh")) {
-      return;
-    }
-
-    event.respondWith(
-      fetch(event.request)
-        .then((response) => {
-          if (response.ok && event.request.method === "GET") {
-            const cloned = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, cloned));
-          }
-          return response;
-        })
-        .catch(async () => {
-          const cached = await caches.match(event.request);
-          if (cached) return cached;
-          
-          return new Response(
-            JSON.stringify({
-              message: "You are offline. Showing cached data.",
-              offline: true,
-            }),
-            {
-              status: 200, // Return 200 so the frontend can handle the 'offline' flag
-              headers: { "Content-Type": "application/json" },
-            }
-          );
-        })
-    );
-    return;
-  }
+  // Never cache API data or signed downloads, even on a shared offline device.
+  if (new URL(event.request.url).pathname.includes("/api/")) return;
 
   if (event.request.mode === "navigate") {
     event.respondWith(
@@ -141,7 +110,7 @@ self.addEventListener("push", (event) => {
     if (event.data) {
       data = event.data.json();
     }
-  } catch (e) {
+  } catch {
     data.body = event.data.text() || data.body;
   }
 
@@ -155,7 +124,7 @@ self.addEventListener("push", (event) => {
     renotify: true,
     tag: data.tag || "sp-notification-" + (data.id || "default"),
     image: data.image || null,
-    data: data.data || { url: data.url || "/reminders" },
+    data: { ...data.data, url: data.url || data.data?.url || "/reminders" },
     actions: data.actions || [
       { action: "view", title: "View details" },
       { action: "dismiss", title: "Dismiss" }

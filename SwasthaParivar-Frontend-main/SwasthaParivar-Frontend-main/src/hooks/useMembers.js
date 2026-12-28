@@ -4,7 +4,7 @@ import useSWR from "swr";
 import api from "../lib/api";
 import { apiRetryConfig } from "../lib/swr";
 
-const fetchMembers = () => api.get("/members");
+const fetchMembers = () => api.all("/members");
 
 export const useMembers = () => {
   const swr = useSWR("members", fetchMembers, apiRetryConfig);

@@ -36,7 +36,7 @@ const mlPredictionAuditSchema = new mongoose.Schema(
     modelVersion: {
       type: String,
       required: true,
-      default: "v2.6.0-production-leak-free-audited",
+      default: "measured-bp-v2",
     },
     clinicalOverrideStatus: {
       type: String,

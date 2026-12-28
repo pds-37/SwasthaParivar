@@ -1,11 +1,19 @@
 # SwasthaParivar: A Family-Centric Digital Health Ecosystem
-### Powered by Federated Learning, Principal Component Analysis (PCA), Neuro-Symbolic AI, and Real-Time IoT Telemetry
+## Quick start
+
+On this Windows computer, double-click **Start SwasthaParivar.cmd** or run `npm.cmd start` from this folder. Open [the local app](http://127.0.0.1:5173/) when the terminal shows the ready message. For a fresh installation, use `npm.cmd ci` followed by `npm.cmd run setup` first. Follow the [local run guide](docs/running-locally.md) for storage, integrations, tests and troubleshooting.
+
+### Current implementation
+
+See the [monitoring and setup guide](docs/monitoring.md) for working features, prerequisites and the local integration check. See the [model guide](swastha-ml-engine/README.md) for measured inputs, metrics and API compatibility.
+
+The Health page supports foreground Bluetooth heart rate readings, PCA charts, opt-in caregiver check-ins and voluntary federated pulse training. The chat classifier is a research comparison. The retrained forest scored 46.88% on 192 held-out rows against a majority baseline of 44.27%. It has no role in medical triage.
+
+The academic proposal below describes the broader design. Its descriptions of edge storage, secure aggregation, automatic fall detection, background sensor ingestion and emergency dispatch are proposed capabilities. Use the two guides above for the implemented behavior.
 
 [![MIT License](https://img.shields.io/badge/License-MIT-green.svg)](https://opensource.org/licenses/MIT)
 [![Stack: MERN](https://img.shields.io/badge/Tech_Stack-React_19_%7C_Node_%7C_Express_%7C_MongoDB-blue.svg)](https://react.dev/)
 [![Engine: Python FastAPI](https://img.shields.io/badge/ML_Engine-Python_FastAPI_%7C_Scikit--Learn-009688.svg)](https://fastapi.tiangolo.com/)
-[![Security: Zero-Trust](https://img.shields.io/badge/Security-Federated_Learning_%7C_Zero--Trust_VPC-red.svg)](https://www.mongodb.com/docs/manual/core/timeseries-collections/)
-[![Build: Production Ready](https://img.shields.io/badge/Deployment-Vercel_%7C_Render-purple.svg)](https://swastha-parivar.vercel.app)
 
 ---
 

@@ -1,3 +1,5 @@
+import { reviewDocument } from "../services/ai/processing.js";
+import { sendPush } from "./notificationController.js";
 import Report from "../models/reportmodel.js";
 import householdService from "../services/household/HouseholdService.js";
 import { securityEmitter } from "../services/diContainer.js";
@@ -159,7 +161,7 @@ export const uploadReport = async (req, res) => {
       memberId: req.body.memberId,
       reportType: req.body.reportType,
       notes: req.body.notes || "",
-      aiSummary: req.body.aiSummary || "",
+      aiSummary: "",
       originalName: req.file.originalname,
       storedFileName: buildStoredFileName(result.extension),
       mimeType: result.mimeType,
@@ -208,26 +210,15 @@ export const analyzeReport = async (req, res) => {
     
     let review;
     try {
-      review = await reviewHealthAttachment({
-        base64Data: report.fileBuffer.toString("base64"),
-        mimeType: report.mimeType,
-        fileName: report.originalName,
-        memberLabel,
-        healthContext, // Pass the memory here
-        userId: req.userId,
-        ipAddress: req.ip,
+      review = await reviewDocument(req, report.fileBuffer, reviewHealthAttachment, {
+        mimeType: report.mimeType, fileName: report.originalName, memberLabel, healthContext,
       });
-    } catch (reviewError) {
-      review = {
-        isHealthReport: true,
-        summary: "I could not generate a summary for this report right now due to server load. Please check back later.",
-        confidence: "low",
-        reason: "AI report analysis is temporarily unavailable.",
-        documentType: "Health report",
-      };
+    } catch {
+      return sendError(res, { status: 422, code: "TEXT_UNAVAILABLE",
+        message: "Could not extract readable text. Try a clearer image or an unlocked PDF." });
     }
 
-    if (!review.isHealthReport) {
+    if (review.isHealthReport === false) {
       return sendError(res, {
         status: 422,
         code: "INVALID_HEALTH_REPORT",
@@ -236,8 +227,11 @@ export const analyzeReport = async (req, res) => {
       });
     }
 
-    report.aiSummary = review.summary || report.aiSummary || "";
+    report.aiSummary = review.summary.slice(0, 2000);
     await report.save();
+    if (req.user.preferences?.notifications?.reports && req.user.pushSubscriptions?.length) {
+      sendPush(req.user, "Report ready", "Open Reports to see your document.", { url: "/reports" }).catch(() => {});
+    }
 
     return sendSuccess(res, {
       data: serializeReport(req, report),
@@ -250,6 +244,15 @@ export const analyzeReport = async (req, res) => {
       details: error.message,
     });
   }
+};
+
+export const reportLink = async (req, res) => {
+  const report = await Report.findOne({
+    _id: req.params.id,
+    ...buildReportScope(req.householdContext?.household?._id, req.userId),
+  }).select("_id");
+  if (!report) return sendError(res, { status: 404, code: "REPORT_NOT_FOUND", message: "Report not found" });
+  return sendSuccess(res, { data: serializeReport(req, report) });
 };
 
 export const downloadReport = async (req, res) => {
@@ -294,6 +297,7 @@ export const downloadReport = async (req, res) => {
       });
     }
 
+    res.setHeader("Cache-Control", "private, no-store");
     res.setHeader("Content-Type", report.mimeType);
     res.setHeader("Content-Length", report.size);
     res.setHeader(

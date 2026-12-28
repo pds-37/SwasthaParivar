@@ -1,3 +1,4 @@
+import { useAuth } from "../components/auth-context";
 import { useState, useEffect } from "react";
 import api from "../lib/api";
 
@@ -7,7 +8,7 @@ const getStorageKey = (contextKey) => `${STORAGE_PREFIX}${contextKey || "family"
 
 const readLocalThreads = (contextKey) => {
   try {
-    const stored = localStorage.getItem(getStorageKey(contextKey));
+    const stored = sessionStorage.getItem(getStorageKey(contextKey));
     return stored ? JSON.parse(stored) : [];
   } catch (err) {
     console.error("Failed to load local AI history", err);
@@ -17,7 +18,7 @@ const readLocalThreads = (contextKey) => {
 
 const writeLocalThreads = (contextKey, threads) => {
   try {
-    localStorage.setItem(getStorageKey(contextKey), JSON.stringify(threads));
+    sessionStorage.setItem(getStorageKey(contextKey), JSON.stringify(threads));
   } catch (err) {
     console.error("Failed to save local AI history", err);
   }
@@ -35,6 +36,8 @@ const normalizeThread = (thread, fallbackMember) => ({
 });
 
 export const useAIChat = (contextKey, memberLabel) => {
+  const { user } = useAuth();
+  const storageKey = `${user?.id}:${contextKey || "family"}`;
   const [threads, setThreads] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [usingLocalFallback, setUsingLocalFallback] = useState(false);
@@ -57,11 +60,11 @@ export const useAIChat = (contextKey, memberLabel) => {
         if (!cancelled) {
           setThreads(serverThreads);
           setUsingLocalFallback(false);
-          writeLocalThreads(contextKey, serverThreads);
+          writeLocalThreads(storageKey, serverThreads);
         }
       } catch {
         if (!cancelled) {
-          setThreads(readLocalThreads(contextKey));
+          setThreads(readLocalThreads(storageKey));
           setUsingLocalFallback(true);
         }
       } finally {
@@ -76,7 +79,7 @@ export const useAIChat = (contextKey, memberLabel) => {
     return () => {
       cancelled = true;
     };
-  }, [contextKey, memberLabel]);
+  }, [contextKey, memberLabel, storageKey]);
 
   const saveMemory = async (payload) => {
     const saveLocal = (threadPayload = payload) => {
@@ -102,7 +105,7 @@ export const useAIChat = (contextKey, memberLabel) => {
           next = [newThread, ...prev];
         }
 
-        writeLocalThreads(contextKey, next);
+        writeLocalThreads(storageKey, next);
         return next;
       });
 
@@ -133,7 +136,7 @@ export const useAIChat = (contextKey, memberLabel) => {
         const next = [savedThread, ...withoutSaved].sort(
           (a, b) => new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0)
         );
-        writeLocalThreads(contextKey, next);
+        writeLocalThreads(storageKey, next);
         return next;
       });
       setUsingLocalFallback(false);
@@ -149,20 +152,15 @@ export const useAIChat = (contextKey, memberLabel) => {
     const deleteLocal = () => {
       setThreads((prev) => {
         const next = prev.filter((thread) => thread._id !== id);
-        writeLocalThreads(contextKey, next);
+        writeLocalThreads(storageKey, next);
         return next;
       });
     };
 
-    deleteLocal();
-
     if (!String(id || "").startsWith("local_")) {
-      try {
-        await api.delete(`/ai/memory/${id}`, { suppressErrorToast: true });
-      } catch {
-        setUsingLocalFallback(true);
-      }
+      await api.delete(`/ai/memory/${id}`);
     }
+    deleteLocal();
   };
 
   return {

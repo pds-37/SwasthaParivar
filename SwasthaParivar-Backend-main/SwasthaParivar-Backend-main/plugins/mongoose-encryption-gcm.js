@@ -41,10 +41,12 @@ export default function mongooseEncryptionGcm(schema, options) {
     for (const field of fields) {
       if (typeof doc[field] === "string") {
         doc[field] = aesGcmService.decrypt(doc[field]);
+        doc.unmarkModified?.(field);
       }
     }
   };
 
+  schema.post("save", decryptDoc);
   schema.post("init", function (doc) {
     decryptDoc(doc);
   });
@@ -52,16 +54,16 @@ export default function mongooseEncryptionGcm(schema, options) {
   schema.post("find", function (docs) {
     if (Array.isArray(docs)) {
       for (const doc of docs) {
-        decryptDoc(doc);
+        if (doc && !doc.unmarkModified) decryptDoc(doc);
       }
     }
   });
 
   schema.post("findOne", function (doc) {
-    decryptDoc(doc);
+    if (doc && !doc.unmarkModified) decryptDoc(doc);
   });
   
   schema.post("findOneAndUpdate", function (doc) {
-    decryptDoc(doc);
+    if (doc && !doc.unmarkModified) decryptDoc(doc);
   });
 }

@@ -1,3 +1,5 @@
+import { canUseGemini } from "../services/ai/processing.js";
+import { randomUUID } from "node:crypto";
 import mongoose from "mongoose";
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import FamilyMember from "../models/familymembermodel.js";
@@ -47,7 +49,7 @@ const TEMPLATE_LIBRARY = [
       "Add a very small pinch of black pepper, strain, and sip warm.",
       "Take once or twice daily and stop if it feels too heating.",
     ],
-    rating: 4.9,
+
     tags: ["Cold", "Cough", "Immunity"],
     timeMins: 10,
     difficulty: "Easy",
@@ -69,7 +71,7 @@ const TEMPLATE_LIBRARY = [
       "Add crushed cardamom and a pinch of nutmeg.",
       "Simmer briefly, strain if needed, and drink warm 30 minutes before bed.",
     ],
-    rating: 4.8,
+
     tags: ["Sleep", "Relaxation"],
     timeMins: 8,
     difficulty: "Easy",
@@ -91,7 +93,7 @@ const TEMPLATE_LIBRARY = [
       "Simmer them in water for 8 minutes.",
       "Strain and sip warm after meals.",
     ],
-    rating: 4.7,
+
     tags: ["Digestion", "Metabolic"],
     timeMins: 9,
     difficulty: "Easy",
@@ -113,7 +115,7 @@ const TEMPLATE_LIBRARY = [
       "Whisk in turmeric and grated ginger.",
       "Add a tiny pinch of black pepper, simmer briefly, and drink warm.",
     ],
-    rating: 4.8,
+
     tags: ["Pain", "Inflammation"],
     timeMins: 9,
     difficulty: "Easy",
@@ -134,7 +136,7 @@ const TEMPLATE_LIBRARY = [
       "Soak coriander seeds in water for several hours or overnight.",
       "Strain, add a little fresh mint, and sip through the day.",
     ],
-    rating: 4.7,
+
     tags: ["Hydration", "Skin"],
     timeMins: 5,
     difficulty: "Easy",
@@ -156,7 +158,7 @@ const TEMPLATE_LIBRARY = [
       "Let the drink cool slightly, then add a squeeze of lemon.",
       "Sip it warm after meals or in the morning if it feels comfortable.",
     ],
-    rating: 4.7,
+
     tags: ["Metabolic", "Digestion", "Detox"],
     timeMins: 8,
     difficulty: "Easy",
@@ -178,7 +180,7 @@ const TEMPLATE_LIBRARY = [
       "Blend or simmer them with warm water and a spoon of black sesame seeds.",
       "Strain if needed and drink fresh in small portions.",
     ],
-    rating: 4.8,
+
     tags: ["Hair", "Skin", "Immunity"],
     timeMins: 10,
     difficulty: "Easy",
@@ -344,9 +346,8 @@ async function buildFocusContext(userId, selectedMemberId) {
       profileStatus: activeProfileStatusFilter(),
     }).lean();
 
-    if (member) {
-      members = [member];
-    }
+    if (!member) return null;
+    members = [member];
   }
 
   if (members.length === 0) {
@@ -403,7 +404,6 @@ async function buildFocusContext(userId, selectedMemberId) {
 }
 
 async function searchLibrary(query = "") {
-  const LibraryRemedy = mongoose.models.LibraryRemedy || (await import("../models/libraryremedymodel.js")).default;
 
   const normalizedQuery = String(query || "").toLowerCase();
   const queryTokens = tokenizeQuery(normalizedQuery);
@@ -419,8 +419,7 @@ async function searchLibrary(query = "") {
     (hint.preferredIds || []).forEach((id) => preferredIds.add(id));
   });
 
-  const dbRemedies = await LibraryRemedy.find({}).lean();
-  const combinedCatalog = [...TEMPLATE_LIBRARY, ...REMEDY_CATALOG, ...dbRemedies];
+  const combinedCatalog = [...TEMPLATE_LIBRARY, ...REMEDY_CATALOG];
 
   const rankedFallback = combinedCatalog.map((remedy) => {
     const searchable = [
@@ -458,12 +457,13 @@ async function searchLibrary(query = "") {
   if (rankedFallback[0]?.score >= 1) {
     const best = rankedFallback[0].remedy;
     return {
+      id: best.id || best.name.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
       name: best.name,
       description: best.description,
       symptoms: best.symptoms || (best.symptomTags || []).join(", "),
       ingredients: [...(best.ingredients || [])],
       steps: [...(best.steps || [])],
-      rating: best.rating || 4.7,
+
       tags: [...(best.tags || [])],
       timeMins: best.timeMins || 8,
       difficulty: best.difficulty || "Easy",
@@ -490,14 +490,10 @@ function applySafetyAdjustments(remedy, context) {
     insight: {
       ...(remedy.insight || {}),
       contraindications: [...(remedy.insight?.contraindications || [])],
-      dosage: {
-        short: remedy.insight?.dosage?.short || "Standard dose",
-        detail: remedy.insight?.dosage?.detail || "Follow standard preparation steps.",
-      },
       reasons: [...(remedy.insight?.reasons || [])],
       targetSymptoms: [...(remedy.insight?.targetSymptoms || remedy.tags || [])],
       activeIngredients: [...(remedy.insight?.activeIngredients || [])],
-      familyAwareTag: remedy.insight?.familyAwareTag || "Safe for family",
+      familyAwareTag: remedy.insight?.familyAwareTag || "Profile match",
     },
   };
 
@@ -531,54 +527,13 @@ function applySafetyAdjustments(remedy, context) {
     const msg = "For younger children, keep the preparation mild and confirm portions with a clinician.";
     adjusted.warnings.push(msg);
     adjusted.insight.contraindications.push(msg);
-    adjusted.insight.familyAwareTag = "Child-safe adjusted";
-    adjusted.insight.dosage.detail = `Half adult portion suggested for children. ${adjusted.insight.dosage.detail}`;
+    adjusted.insight.familyAwareTag = "Review for children";
   }
 
   adjusted.warnings = Array.from(new Set(adjusted.warnings));
   adjusted.insight.contraindications = Array.from(new Set(adjusted.insight.contraindications));
   
   return adjusted;
-}
-
-async function buildFallbackRemedy(query, context) {
-  let template = await searchLibrary(query);
-  
-  if (!template) {
-    // Capitalize the query for display
-    const displayQuery = String(query || "Wellness").charAt(0).toUpperCase() + String(query || "Wellness").slice(1);
-    
-    template = {
-      name: `Gentle ${displayQuery} Support`,
-      description:
-        `A balanced, simple home routine designed to offer gentle support for ${query || "daily wellness"}.`,
-      symptoms: query || "General wellness, low energy",
-      ingredients: ["Warm water", "Fresh ginger", "A pinch of turmeric"],
-      steps: [
-        "Lightly crush a small piece of ginger.",
-        "Simmer in water for 5-8 minutes.",
-        "Add a tiny pinch of turmeric, strain, and drink warm.",
-        "Rest and observe how your body feels.",
-      ],
-      rating: 4.6,
-      tags: ["Wellness", "Balance"],
-      timeMins: 8,
-      difficulty: "Easy",
-      ayurveda:
-        "Warm hydration with light spices helps clear Ama (toxins) and gently stimulates Agni (digestive fire) without overwhelming the system.",
-      bestFor: ["Daily wellness", "Gentle support"],
-      colorFrom: "#1f9c90",
-      colorTo: "#0d6a65",
-    };
-  }
-
-  return applySafetyAdjustments(
-    {
-      ...template,
-      source: "fallback",
-    },
-    context
-  );
 }
 
 import { getGeminiCandidateModels, isGeminiQuotaError, getApiKeys } from "../services/ai/geminiService.js";
@@ -620,7 +575,7 @@ Return this exact shape:
   "symptoms": "",
   "ingredients": [""],
   "steps": [""],
-  "rating": 4.8,
+
   "tags": [""],
   "timeMins": 10,
   "difficulty": "Easy",
@@ -678,7 +633,7 @@ Return this exact shape:
             symptoms: parsed?.symptoms || query,
             ingredients: Array.isArray(parsed?.ingredients) ? parsed.ingredients : [],
             steps: Array.isArray(parsed?.steps) ? parsed.steps : [],
-            rating: Number(parsed?.rating || 4.8),
+
             tags: Array.isArray(parsed?.tags) ? parsed.tags : [query],
             timeMins: Number(parsed?.timeMins || 10),
             difficulty: parsed?.difficulty || "Easy",
@@ -688,7 +643,8 @@ Return this exact shape:
             insight: parsed?.insight || {},
             colorFrom: parsed?.colorFrom || "#1f9c90",
             colorTo: parsed?.colorTo || "#0d6a65",
-            source: "internet",
+            source: "gemini",
+            id: randomUUID(),
           },
           context
         );
@@ -735,71 +691,19 @@ export const generateRemedy = async (req, res) => {
     }
 
     const context = await buildFocusContext(req.userId, selectedMemberId);
-    let remedy;
-
-    // 1. Try Cache Lookup (48h cache)
-    const AIInsight = mongoose.models.AIInsight || (await import("../models/aiinsightmodel.js")).default;
-    const recentCache = await AIInsight.findOne({
-      sourceMessage: `remedy:${query}`,
-      memberLabel: context.focusLabel,
-      createdAt: { $gt: new Date(Date.now() - 48 * 60 * 60 * 1000) },
-    }).sort({ createdAt: -1 });
-
-    if (recentCache?.adviceSummary) {
-      try {
-        remedy = JSON.parse(recentCache.adviceSummary);
-        logger.info({ route: "remedy-generate", userId: req.userId, cacheHit: true }, "Serving cached remedy");
-      } catch (err) {
-        // Continue to generation if JSON is invalid
-      }
+    if (!context) {
+      return sendError(res, { status: 404, code: "MEMBER_NOT_FOUND", message: "Member not found" });
     }
-
-    if (!remedy) {
-      // 2. Try Prebuilt Library FIRST
-      const libraryMatch = await searchLibrary(query);
-      if (libraryMatch) {
-        remedy = applySafetyAdjustments(libraryMatch, context);
-      } else {
-        // 3. Not in library, search internet (Gemini)
-        try {
-          remedy = await generateWithGemini(query, context);
-          
-          // 4. Save that remedy in library too so may use in future
-          const LibraryRemedy = mongoose.models.LibraryRemedy || (await import("../models/libraryremedymodel.js")).default;
-          await LibraryRemedy.create({
-            id: `gen-${Date.now()}`,
-            name: remedy.name,
-            description: remedy.description,
-            symptoms: remedy.symptoms,
-            ingredients: remedy.ingredients,
-            steps: remedy.steps,
-            rating: remedy.rating,
-            tags: remedy.tags,
-            timeMins: remedy.timeMins,
-            difficulty: remedy.difficulty,
-            ayurveda: remedy.ayurveda,
-            bestFor: remedy.bestFor,
-            colorFrom: remedy.colorFrom,
-            colorTo: remedy.colorTo,
-          }).catch(err => console.error("Failed to save to LibraryRemedy", err));
-          
-        } catch (error) {
-          console.error("Gemini remedy generation failed:", error.message);
-          remedy = await buildFallbackRemedy(query, context);
-        }
-      }
-
-      // Cache the result for future requests
-      if (remedy) {
-        await AIInsight.create({
-          ownerId: req.userId,
-          memberId: selectedMemberId !== "family" ? selectedMemberId : null,
-          memberLabel: context.focusLabel,
-          sourceMessage: `remedy:${query}`,
-          adviceSummary: JSON.stringify(remedy),
-          symptoms: [query],
-        });
-      }
+    const match = await searchLibrary(query);
+    let remedy = match ? applySafetyAdjustments(match, context) : null;
+    if (!remedy && canUseGemini(req.user)) {
+      remedy = await generateWithGemini(query, context).catch(() => null);
+    }
+    const conflicts = context.members.some(member => member.allergies?.some(allergy =>
+      remedy?.ingredients?.some(item => String(item).toLowerCase().includes(allergy.toLowerCase()))
+    ));
+    if (!remedy || conflicts || (match && remedy.ingredients.length !== match.ingredients.length)) {
+      return sendError(res, { status: 422, code: "NO_MATCH", message: "No matching recipe for this profile." });
     }
 
     return sendSuccess(res, {

@@ -1,3 +1,4 @@
+import Session from "../models/Session.js";
 import express from "express";
 import mongoose from "mongoose";
 
@@ -16,6 +17,9 @@ import Reminder from "../models/remindermodel.js";
 import Report from "../models/reportmodel.js";
 import SymptomEpisode from "../models/symptomepisode.js";
 import User from "../models/user.js";
+import CareAlert from "../models/careAlert.js";
+import MLPredictionAudit from "../models/mlpredictionaudit.js";
+import { Round, withdrawUpdate } from "../services/ml/federation.js";
 import { sendSuccess } from "../utils/apiResponse.js";
 import { clearAuthCookies } from "../utils/tokenCookies.js";
 
@@ -80,6 +84,11 @@ router.get("/me/export", async (req, res) => {
   const memberFilter = buildOwnedMemberFilter(userId);
   const members = await FamilyMember.find(memberFilter).lean();
   const memberIds = members.map((member) => member._id);
+  const [careAlerts, comparisons, pendingRound] = await Promise.all([
+    CareAlert.find({ ownerId: userId }).lean(),
+    MLPredictionAudit.find({ userId }).lean(),
+    Round.findOne({ "pending.userId": userId }).select({ "pending.$": 1, round: 1 }).lean(),
+  ]);
 
   const [
     user,
@@ -95,7 +104,7 @@ router.get("/me/export", async (req, res) => {
     memberships,
     invites,
   ] = await Promise.all([
-    User.findById(userId).select("-password -refreshTokenHash").lean(),
+    User.findById(userId).select("-password -refreshTokenHash -pushSubscriptions").lean(),
     Consent.find({ userId }).sort({ givenAt: -1 }).lean(),
     HealthRecord.find({ memberId: { $in: memberIds } }).sort({ date: -1 }).lean(),
     Reminder.find({ ownerId: userId }).sort({ createdAt: -1 }).lean(),
@@ -121,6 +130,9 @@ router.get("/me/export", async (req, res) => {
 
   return res.status(200).json({
     exportedAt: new Date().toISOString(),
+    careAlerts,
+    comparisons,
+    pendingRound,
     privacyPolicyVersion: appConfig.privacyPolicyVersion,
     user,
     consents,
@@ -150,6 +162,9 @@ router.delete("/me", async (req, res) => {
 
   await Promise.all([
     HealthRecord.deleteMany({ memberId: { $in: memberIds } }),
+    CareAlert.deleteMany({ $or: [{ ownerId: userId }, { recipientId: userId }] }),
+    MLPredictionAudit.deleteMany({ $or: [{ userId }, { patientId: { $in: memberIds } }] }),
+    withdrawUpdate(userId),
     Reminder.deleteMany({ ownerId: userId }),
     Report.deleteMany({ ownerId: userId }),
     AIMemory.deleteMany({ ownerId: userId }),
@@ -157,6 +172,7 @@ router.delete("/me", async (req, res) => {
     AIChatLog.deleteMany({ ownerId: userId }),
     SymptomEpisode.deleteMany({ ownerId: userId }),
     DoctorPacket.deleteMany({ ownerId: userId }),
+    Session.deleteMany({ userId }),
     Consent.deleteMany({ userId }),
     HouseholdInvite.deleteMany({
       $or: [{ createdByUserId: userId }, { acceptedByUserId: userId }],

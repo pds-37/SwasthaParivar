@@ -74,14 +74,16 @@ const FamilyDashboard = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
   const {
-    members,
+    members: householdMembers,
     selectedMember,
     loading: membersLoading,
     createMember,
     createInvite,
     refreshMembers,
   } = useFamilyStore();
-  const { reminders, loading: remindersLoading, mutate: refreshReminders } = useReminders();
+  const { reminders: allReminders, loading: remindersLoading, mutate: refreshReminders } = useReminders();
+  const members = useMemo(() => selectedMember ? householdMembers.filter(m => m._id === selectedMember._id) : householdMembers, [householdMembers, selectedMember]);
+  const reminders = useMemo(() => selectedMember ? allReminders.filter(r => r.memberId === selectedMember._id) : allReminders, [allReminders, selectedMember]);
   const [showAddMember, setShowAddMember] = useState(false);
   const [showAlertDropdown, setShowAlertDropdown] = useState(false);
   const [pendingMedicationPrompt, setPendingMedicationPrompt] = useState(null);
@@ -104,7 +106,7 @@ const FamilyDashboard = () => {
   const remindersToday = useMemo(
     () =>
       reminders.filter((item) => {
-        if (!item?.nextRunAt) return false;
+        if (!item?.nextRunAt || item.active === false) return false;
         const nextRun = new Date(item.nextRunAt);
         const now = new Date();
         return nextRun.toDateString() === now.toDateString();
@@ -120,7 +122,7 @@ const FamilyDashboard = () => {
   const upcomingReminders = useMemo(
     () =>
       reminders
-        .filter((item) => item?.nextRunAt)
+        .filter(item => item?.active !== false && item?.nextRunAt && new Date(item.nextRunAt) >= new Date())
         .sort((first, second) => new Date(first.nextRunAt) - new Date(second.nextRunAt))
         .slice(0, 3),
     [reminders]
@@ -199,7 +201,7 @@ const FamilyDashboard = () => {
 
   const healthAlerts = useMemo(() => {
     const overdueReminders = reminders
-      .filter((item) => item?.nextRunAt && new Date(item.nextRunAt) < new Date())
+      .filter((item) => item?.active !== false && item?.nextRunAt && new Date(item.nextRunAt) < new Date())
       .map((item) => ({
         id: `reminder-${item._id}`,
         title: item.title,

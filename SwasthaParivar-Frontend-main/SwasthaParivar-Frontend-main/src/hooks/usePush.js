@@ -1,4 +1,3 @@
-import { VAPID_PUBLIC_KEY } from "../lib/pushKeys";
 import api from "../lib/api";
 import notify from "../lib/notify";
 
@@ -25,7 +24,8 @@ function urlBase64ToUint8Array(base64String) {
 }
 
 export async function subscribePush() {
-  if (!VAPID_PUBLIC_KEY) {
+  const { pushKey } = await api.get("/auth/providers");
+  if (!pushKey) {
     notify.error("Push notifications are not configured for this deployment yet.");
     return;
   }
@@ -46,20 +46,21 @@ export async function subscribePush() {
   }
 
   try {
-    const registration = await navigator.serviceWorker.ready;
+    const registration = await getRegistration();
     
     // Check if we already have a subscription
     const existingSubscription = await registration.pushManager.getSubscription();
     
+    const key = urlBase64ToUint8Array(pushKey);
+    if (existingSubscription && String(new Uint8Array(existingSubscription.options.applicationServerKey)) !== String(key)) {
+      await existingSubscription.unsubscribe();
+    }
     const subscription = await registration.pushManager.subscribe({
       userVisibleOnly: true,
-      applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY),
+      applicationServerKey: key,
     });
 
-    // Only send to backend if it's a new subscription or endpoint changed
-    if (!existingSubscription || existingSubscription.endpoint !== subscription.endpoint) {
-      await api.post("/notifications/subscribe", { subscription });
-    }
+    await api.post("/notifications/subscribe", { subscription });
     
     notify.success("Push notifications enabled.");
     return "subscribed";
@@ -85,16 +86,35 @@ export async function getSubscriptionStatus() {
   }
 
   try {
-    const registration = await navigator.serviceWorker.ready;
+    const registration = await getRegistration();
     const subscription = await registration.pushManager.getSubscription();
     
     if (!subscription) {
       return "unsubscribed";
     }
 
-    const permission = Notification.permission;
-    return permission === "granted" ? "subscribed" : "denied";
+    if (Notification.permission !== "granted") return "denied";
+    const status = await api.post("/notifications/status", { subscription });
+    return status.subscribed ? "subscribed" : "unsubscribed";
   } catch {
     return "error";
+  }
+}
+
+async function getRegistration() {
+  return Promise.race([
+    navigator.serviceWorker.ready,
+    new Promise((_, reject) => setTimeout(() => reject(new Error("Service worker unavailable")), 5000)),
+  ]);
+}
+
+export async function unsubscribePush() {
+  const registration = await navigator.serviceWorker?.getRegistration();
+  const subscription = await registration?.pushManager?.getSubscription();
+  if (!subscription) return;
+  try {
+    await api.post("/notifications/unsubscribe", { subscription }, { timeout: 4000 });
+  } finally {
+    await subscription.unsubscribe();
   }
 }
