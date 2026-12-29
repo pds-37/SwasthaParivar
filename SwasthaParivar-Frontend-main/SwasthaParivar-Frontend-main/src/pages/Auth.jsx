@@ -1,4 +1,3 @@
-import { useProviders } from "../hooks/useProviders";
 import React, { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
@@ -122,7 +121,6 @@ const Auth = () => {
   const { login, signup } = useAuth();
   const { mode, toggleTheme } = useThemeMode();
   const [searchParams, setSearchParams] = useSearchParams();
-  const providers = useProviders();
   const [isLogin, setIsLogin] = useState(true);
   const [showMobileForm, setShowMobileForm] = useState(() =>
     Boolean(searchParams.get("from") || searchParams.get("authError"))
@@ -460,7 +458,6 @@ const Auth = () => {
             </Button>
           </form>
 
-          {providers.google && <>
           <div className="auth-divider">
             <span>or continue with</span>
           </div>
@@ -476,7 +473,6 @@ const Auth = () => {
             </p>
           )}
 
-          </>}
           <div className="auth-invite-card">
             <div className="auth-invite-card__copy">
               <span className="auth-card-label">Family invite</span>

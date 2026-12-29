@@ -53,9 +53,9 @@ class AppConfig {
   parseOrigins(rawValue = "") {
     const fallback =
       "http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174,http://localhost:4173,http://127.0.0.1:4173,https://swastha-parivar-ten.vercel.app";
+    const publicClientOrigin = "https://swasthaparivar.priyanshut.dev";
 
-    return [...new Set((rawValue || fallback)
-      .split(",")
+    return [...new Set([...(rawValue || fallback).split(","), publicClientOrigin]
       .map((origin) => this.normalizeOrigin(origin.trim()) || origin.trim())
       .filter(Boolean))];
   }
