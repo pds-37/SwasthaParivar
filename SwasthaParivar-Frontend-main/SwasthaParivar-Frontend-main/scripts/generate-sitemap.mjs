@@ -1,6 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import REMEDIES_DATA from "../src/data/remedies.js";
+import { PUBLIC_GUIDES } from "../src/data/publicGuides.js";
 
 const origin = "https://swasthaparivar.priyanshut.dev";
 const sectors = [
@@ -16,6 +17,7 @@ const sectors = [
 const paths = [
   "/",
   "/remedy-library",
+  ...PUBLIC_GUIDES.map((guide) => guide.path),
   "/pricing",
   "/privacy",
   "/terms",

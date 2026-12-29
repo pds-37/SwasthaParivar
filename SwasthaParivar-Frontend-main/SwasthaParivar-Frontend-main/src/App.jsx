@@ -36,6 +36,7 @@ const Reminders = lazy(() => import("./pages/Reminders"));
 const Settings = lazy(() => import("./pages/Settings"));
 const PublicRemedyLibrary = lazy(() => import("./pages/PublicRemedyLibrary"));
 const PublicRemedyDetail = lazy(() => import("./pages/PublicRemedyDetail"));
+const PublicGuide = lazy(() => import("./pages/PublicGuide"));
 const MotionDiv = motion.div;
 
 const RouteScreen = ({ page, componentProps }) => {
@@ -128,6 +129,8 @@ const AppRoutes = () => {
       <Route path="/remedy-library" element={<RouteScreen page={PublicRemedyLibrary} />} />
       <Route path="/remedy-library/:sectorId" element={<RouteScreen page={PublicRemedyLibrary} />} />
       <Route path="/remedy/:id" element={<RouteScreen page={PublicRemedyDetail} />} />
+      <Route path="/family-health-records" element={<RouteScreen page={PublicGuide} />} />
+      <Route path="/family-medication-reminders" element={<RouteScreen page={PublicGuide} />} />
       <Route path="/join/:code" element={<RouteScreen page={JoinFamily} />} />
       <Route
         path="/auth"

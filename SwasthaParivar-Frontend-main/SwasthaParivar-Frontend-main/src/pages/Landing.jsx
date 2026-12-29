@@ -204,6 +204,11 @@ const Landing = () => {
               SwasthaParivar gives each family member a place for health records, reports, and care reminders.
               You can review the right person’s history before a visit and keep follow-up tasks together.
             </p>
+            <p className="text-body-md">
+              <Link to="/family-health-records">Explore family health records</Link>
+              {" · "}
+              <Link to="/family-medication-reminders">Explore medication reminders</Link>
+            </p>
           </div>
           <div className="landing-howto__grid">
             <article className="landing-howto__card card">
@@ -245,6 +250,8 @@ const Landing = () => {
           <Link to="/">Home</Link>
           <a href="#features">Features</a>
           <Link to="/remedy-library">Remedy Library</Link>
+          <Link to="/family-health-records">Family records</Link>
+          <Link to="/family-medication-reminders">Medication reminders</Link>
           <Link to="/privacy">Privacy</Link>
           <Link to="/terms">Terms</Link>
           <Link to="/auth?mode=signin">Login</Link>

@@ -2,6 +2,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import REMEDIES_DATA from "../src/data/remedies.js";
+import { PUBLIC_GUIDES } from "../src/data/publicGuides.js";
 
 const origin = "https://swasthaparivar.priyanshut.dev";
 const dist = fileURLToPath(new URL("../dist/", import.meta.url));
@@ -33,6 +34,7 @@ const pages = [
       <h2>What can SwasthaParivar help with?</h2>
       ${list(["Track medication, checkup, and vaccination reminders by person.", "Keep family health records and reports in one workspace.", "Review care context before a doctor visit."])}
       <p>AI guidance is informational and does not replace a clinician for diagnosis or treatment.</p>
+      <p>${link("/family-health-records", "Explore family health records")} · ${link("/family-medication-reminders", "Explore medication reminders")}</p>
       <p>${link("/remedy-library", "Browse traditional preparations")} · ${link("/pricing", "See pricing")} · ${link("/auth?mode=signup", "Create an account")}</p>`,
   },
   {
@@ -60,6 +62,14 @@ const pages = [
     description: "Read the terms that govern use of SwasthaParivar's family health organization tools.",
     content: `<h1>Terms of service</h1><p>These terms cover use of SwasthaParivar's accounts, family dashboards, AI tools, reminders, and reports.</p>`,
   },
+  ...PUBLIC_GUIDES.map((guide) => ({
+    path: guide.path,
+    title: guide.title,
+    description: guide.description,
+    content: `<h1>${escapeHtml(guide.heading)}</h1><p>${escapeHtml(guide.introduction)}</p>
+      ${guide.sections.map((section) => `<section><h2>${escapeHtml(section.heading)}</h2><p>${escapeHtml(section.text)}</p></section>`).join("")}
+      <p>${link(guide.relatedPath, guide.relatedLabel)} · ${link("/auth?mode=signup", "Create an account")}</p>`,
+  })),
   ...sectors.map(([sector, label, tag]) => ({
     path: `/remedy-library/${sector}`,
     title: `${label} Preparations | SwasthaParivar`,

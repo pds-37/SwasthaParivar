@@ -48,6 +48,8 @@
     { "source": "/privacy", "destination": "/privacy/index.html" },
     { "source": "/terms", "destination": "/terms/index.html" },
     { "source": "/remedy-library", "destination": "/remedy-library/index.html" },
+    { "source": "/family-health-records", "destination": "/family-health-records/index.html" },
+    { "source": "/family-medication-reminders", "destination": "/family-medication-reminders/index.html" },
     { "source": "/remedy-library/:sectorId", "destination": "/remedy-library/:sectorId/index.html" },
     { "source": "/remedy/:id", "destination": "/remedy/:id/index.html" },
     {
