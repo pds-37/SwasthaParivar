@@ -16,9 +16,10 @@ export const useReports = () => {
     return [];
   }, [swr.data]);
 
-  const uploadReport = async (formData) => {
+  const uploadReport = async (formData, onProgress) => {
     const created = await api.post("/reports/upload", formData, {
       suppressErrorToast: true,
+      onUploadProgress: onProgress,
       headers: {
         "Content-Type": "multipart/form-data",
       },

@@ -7,6 +7,7 @@ import { showUnlockedBadges } from "../lib/badges";
 import { buildGoogleCalendarUrl } from "../lib/googleCalendar";
 import notify from "../lib/notify";
 import { clearReminderDraft, readReminderDraft, toLocalDateTimeValue } from "../lib/reminderDraft";
+import { validateReminderForm } from "../lib/reminderValidation";
 import { useFamilyStore } from "../store/family-store";
 import { trackEvent } from "../utils/analytics";
 import { Button, Checkbox, Input, Select, Textarea } from "./ui";
@@ -53,25 +54,7 @@ const fileToBase64Payload = (file) =>
     reader.readAsDataURL(file);
   });
 
-const validateReminderForm = ({ title, nextRunAt, selectedMembers }) => {
-  const nextErrors = {};
-
-  if (!title.trim()) {
-    nextErrors.title = "Reminder title is required.";
-  }
-
-  if (!selectedMembers.length) {
-    nextErrors.selectedMembers = "Select at least one family member.";
-  }
-
-  if (!nextRunAt) {
-    nextErrors.nextRunAt = "Choose the reminder date and time.";
-  }
-
-  return nextErrors;
-};
-
-const CreateReminder = ({ existing = null, refresh, cancel }) => {
+const CreateReminder = ({ existing = null, refresh, refreshList, cancel }) => {
   const [title, setTitle] = useState(existing?.title || "");
   const [description, setDescription] = useState(existing?.description || existing?.note || "");
   const [category, setCategory] = useState(existing?.category || "medicine");
@@ -87,6 +70,7 @@ const CreateReminder = ({ existing = null, refresh, cancel }) => {
   const [reportBusy, setReportBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState({});
+  const [saveError, setSaveError] = useState("");
   const [pushStatus, setPushStatus] = useState("loading");
   const { members: householdMembers, selfMember, activeView } = useFamilyStore();
   const members = useMemo(
@@ -180,6 +164,7 @@ const CreateReminder = ({ existing = null, refresh, cancel }) => {
   };
 
   const handleSubmit = async () => {
+    setSaveError("");
     const nextErrors = validateReminderForm({ title, nextRunAt, selectedMembers });
     setErrors(nextErrors);
 
@@ -189,7 +174,7 @@ const CreateReminder = ({ existing = null, refresh, cancel }) => {
     }
 
     const payload = {
-      title,
+      title: title.trim(),
       description,
       category,
       frequency,
@@ -221,15 +206,27 @@ const CreateReminder = ({ existing = null, refresh, cancel }) => {
           selected_member_count: selectedMembers.length,
         });
       } else {
-        const responses = await Promise.all(
+        const outcomes = await Promise.allSettled(
           selectedMembers.map((memberId) =>
             api.post("/reminders", {
               ...payload,
               memberId,
-            })
+            }, { suppressErrorToast: true })
           )
         );
-        showUnlockedBadges(responses.flatMap((response) => response?.newBadges || []));
+        const created = outcomes.filter((outcome) => outcome.status === "fulfilled");
+        const failedMembers = selectedMembers.filter((_, index) => outcomes[index].status === "rejected");
+        showUnlockedBadges(created.flatMap((outcome) => outcome.value?.newBadges || []));
+
+        if (failedMembers.length) {
+          setSelectedMembers(failedMembers);
+          setSaveError(created.length
+            ? `${created.length} reminder${created.length === 1 ? " was" : "s were"} created. ${failedMembers.length} still need saving; only those members remain selected.`
+            : "Could not save the reminder. Your details are still here; please try again.");
+          if (created.length) refreshList?.();
+          return;
+        }
+
         trackEvent("reminder_created", {
           category,
           frequency,
@@ -254,7 +251,8 @@ const CreateReminder = ({ existing = null, refresh, cancel }) => {
       notify.success(existing ? "Reminder updated" : "Reminder created");
       clearReminderDraft();
       refresh?.();
-    } catch {
+    } catch (error) {
+      setSaveError(error?.message || "Could not save reminder. Your details are still here.");
       notify.error("Could not save reminder");
     } finally {
       setSaving(false);
@@ -287,6 +285,7 @@ const CreateReminder = ({ existing = null, refresh, cancel }) => {
           label="Next run"
           type="datetime-local"
           value={nextRunAt}
+          min={toLocalDateTimeValue(new Date(Date.now() + 60000))}
           onChange={(event) => {
             setNextRunAt(event.target.value);
             setErrors((previous) => ({ ...previous, nextRunAt: "" }));
@@ -311,6 +310,7 @@ const CreateReminder = ({ existing = null, refresh, cancel }) => {
                 key={member._id}
                 type="button"
                 className={`create-reminder-member ${selectedMembers.includes(member._id) ? "is-active" : ""}`}
+                aria-pressed={selectedMembers.includes(member._id)}
                 onClick={() => toggleMember(member._id)}
                 disabled={activeView === "self"}
               >
@@ -319,6 +319,7 @@ const CreateReminder = ({ existing = null, refresh, cancel }) => {
               </button>
             ))}
           </div>
+          <p className="create-reminder-members__hint">A separate reminder will be saved for each selected person.</p>
           {errors.selectedMembers ? <span className="ui-field__error">{errors.selectedMembers}</span> : null}
         </div>
 
@@ -395,6 +396,7 @@ const CreateReminder = ({ existing = null, refresh, cancel }) => {
         )}
       </div>
 
+      {saveError ? <p className="create-reminder-form__error" role="alert">{saveError}</p> : null}
       <div className="create-reminder-form__actions">
         <Button variant="secondary" onClick={cancel}>
           Cancel

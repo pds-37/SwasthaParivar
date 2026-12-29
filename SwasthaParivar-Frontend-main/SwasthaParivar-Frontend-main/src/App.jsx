@@ -100,7 +100,7 @@ const ProtectedLayout = ({ children }) => {
 const GuestOnlyRoute = ({ children }) => {
   const { user, loading } = useAuth();
 
-  if (loading) return <PageSkeleton />;
+  if (loading && user) return <PageSkeleton />;
   if (user) return <Navigate to="/dashboard" replace />;
   return children;
 };

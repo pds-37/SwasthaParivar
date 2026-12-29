@@ -360,6 +360,7 @@ const Reminders = () => {
         >
           <CreateReminder
             existing={editing}
+            refreshList={() => mutate()}
             refresh={() => {
               clearReminderDraft();
               setShowCreate(false);

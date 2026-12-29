@@ -307,13 +307,16 @@ const FamilyDashboard = () => {
       icon: Bell,
       label: "Add reminder",
       description: "Schedule a medicine or checkup task.",
-      onClick: () => navigate("/reminders"),
+      onClick: () => {
+        saveReminderDraft({ selectedMembers: selectedMember ? [selectedMember._id] : members.length === 1 ? [members[0]._id] : [] });
+        navigate("/reminders");
+      },
     },
     {
       icon: FileText,
       label: "Upload report",
       description: "Save a report and generate an AI summary.",
-      onClick: () => navigate("/reports"),
+      onClick: () => navigate("/reports?upload=1"),
     },
     {
       icon: UserPlus,
@@ -502,7 +505,29 @@ const FamilyDashboard = () => {
           </div>
         </section>
 
-        <section className="dashboard-section">
+        <section className="dashboard-mobile-focus card" aria-label="Today's family care">
+          <span className="eyebrow"><CalendarClock size={16} /> Today&apos;s care</span>
+          <h2 className="text-h4">
+            {loading ? "Checking your care plan..." : healthAlerts.length
+              ? `${healthAlerts.length} item${healthAlerts.length === 1 ? "" : "s"} need attention`
+              : remindersToday.length
+                ? `${remindersToday.length} reminder${remindersToday.length === 1 ? "" : "s"} due today`
+                : "You are caught up today"}
+          </h2>
+          <p>{loading ? "Your latest reminders and family profiles are loading." : upcomingReminders[0]
+            ? `Next: ${upcomingReminders[0].title} · ${nextReminderLabel}`
+            : onboardingPrompt?.message || "No upcoming reminder is scheduled. Add one when you are ready."}</p>
+          <div className="dashboard-mobile-focus__actions">
+            <Button size="sm" onClick={() => navigate("/reminders")}>Open reminders</Button>
+            {onboardingPrompt ? (
+              <Button size="sm" variant="secondary" onClick={handleOnboardingAction}>{onboardingPrompt.label}</Button>
+            ) : (
+              <Button size="sm" variant="secondary" onClick={() => navigate("/reports")}>Open reports</Button>
+            )}
+          </div>
+        </section>
+
+        <section className="dashboard-section dashboard-family-members">
           <div className="section-header dashboard-section__heading dashboard-section__heading--inset">
             <div>
               <h2 className="text-h3">Family members</h2>
@@ -577,7 +602,7 @@ const FamilyDashboard = () => {
           )}
         </section>
 
-        <section className="dashboard-section">
+        <section className="dashboard-section dashboard-quick-actions">
           <div className="section-header dashboard-section__heading dashboard-section__heading--inset">
             <div>
               <h2 className="text-h3">Quick actions</h2>

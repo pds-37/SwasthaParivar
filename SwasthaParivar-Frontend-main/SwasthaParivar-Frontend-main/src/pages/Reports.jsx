@@ -2,6 +2,7 @@ import api, { buildApiUrl } from "../lib/api";
 import { useAuth } from "../components/auth-context";
 import { useProviders } from "../hooks/useProviders";
 import React, { useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   Brain,
   FileImage,
@@ -34,6 +35,15 @@ async function openReport(id) {
 }
 
 const reportTypes = ["Lab report", "Prescription", "Scan", "Discharge summary", "Other"];
+const maxReportBytes = 10 * 1024 * 1024;
+
+const getReportFileError = (file) => {
+  if (!file) return "Choose a report file before uploading.";
+  if (!/\.(pdf|jpe?g|png|webp)$/i.test(file.name)) return "Choose a PDF, JPEG, PNG, or WebP file.";
+  if (file.size === 0) return "This file is empty. Choose another report.";
+  if (file.size > maxReportBytes) return "Choose a file up to 10 MB.";
+  return "";
+};
 
 const inferReportTypeFromFile = (fileName = "") => {
   const normalized = fileName.toLowerCase();
@@ -53,6 +63,8 @@ const UploadReportModal = ({ members, initialMember, onClose, onUploaded }) => {
   const [file, setFile] = useState(null);
   const [dragOver, setDragOver] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [uploadPercent, setUploadPercent] = useState(null);
+  const [uploadError, setUploadError] = useState(false);
   const [errors, setErrors] = useState({});
 
   React.useEffect(() => {
@@ -62,7 +74,14 @@ const UploadReportModal = ({ members, initialMember, onClose, onUploaded }) => {
   }, [members]);
 
   const handleFileChange = (nextFile) => {
+    const fileError = nextFile ? getReportFileError(nextFile) : "";
+    if (fileError) {
+      setFile(null);
+      setErrors((previous) => ({ ...previous, file: fileError }));
+      return;
+    }
     setFile(nextFile || null);
+    setUploadError(false);
     setErrors((previous) => ({ ...previous, file: "" }));
     if (nextFile?.name) {
       setReportType(inferReportTypeFromFile(nextFile.name));
@@ -71,8 +90,8 @@ const UploadReportModal = ({ members, initialMember, onClose, onUploaded }) => {
 
   const handleUpload = async () => {
     const nextErrors = {};
-    if (!file) nextErrors.file = "Choose a report file before uploading.";
-    else if (file.size > 10 * 1024 * 1024) nextErrors.file = "Choose a file up to 10 MB.";
+    const fileError = getReportFileError(file);
+    if (fileError) nextErrors.file = fileError;
     if (!memberId) nextErrors.memberId = "Select a family member for this report.";
     setErrors(nextErrors);
 
@@ -81,6 +100,8 @@ const UploadReportModal = ({ members, initialMember, onClose, onUploaded }) => {
     }
 
     setUploading(true);
+    setUploadError(false);
+    setUploadPercent(null);
 
     try {
       const formData = new FormData();
@@ -89,7 +110,9 @@ const UploadReportModal = ({ members, initialMember, onClose, onUploaded }) => {
       formData.append("reportType", reportType);
       formData.append("notes", notes);
 
-      await onUploaded(formData);
+      await onUploaded(formData, (event) => {
+        if (event.total) setUploadPercent(Math.min(100, Math.round((event.loaded / event.total) * 100)));
+      });
     } catch (error) {
       const message =
         error?.data?.error?.code === "INVALID_HEALTH_REPORT"
@@ -100,6 +123,7 @@ const UploadReportModal = ({ members, initialMember, onClose, onUploaded }) => {
         ...previous,
         file: message,
       }));
+      setUploadError(true);
       notify.error(message);
     } finally {
       setUploading(false);
@@ -109,13 +133,13 @@ const UploadReportModal = ({ members, initialMember, onClose, onUploaded }) => {
   return (
     <Modal
       open
-      onClose={onClose}
+      onClose={() => { if (!uploading) onClose(); }}
       size="lg"
       title="Upload health report"
       description="Attach a report, assign it to a member, and review the document whenever you need it."
       footer={
         <>
-          <Button variant="secondary" onClick={onClose}>
+          <Button variant="secondary" onClick={onClose} disabled={uploading}>
             Cancel
           </Button>
           <Button variant="primary" onClick={handleUpload} loading={uploading}>
@@ -130,12 +154,14 @@ const UploadReportModal = ({ members, initialMember, onClose, onUploaded }) => {
             className={`reports-dropzone ${dragOver ? "is-active" : ""} ${errors.file ? "is-error" : ""}`}
             onDragOver={(event) => {
               event.preventDefault();
+              if (uploading) return;
               setDragOver(true);
             }}
             onDragLeave={() => setDragOver(false)}
             onDrop={(event) => {
               event.preventDefault();
               setDragOver(false);
+              if (uploading) return;
               const nextFile = event.dataTransfer.files?.[0];
               if (nextFile) handleFileChange(nextFile);
             }}
@@ -144,7 +170,12 @@ const UploadReportModal = ({ members, initialMember, onClose, onUploaded }) => {
               id="report-file-picker"
               type="file"
               accept=".pdf,.jpeg,.jpg,.png,.webp"
-              onChange={(event) => handleFileChange(event.target.files?.[0] || null)}
+              aria-label="Choose a health report"
+              disabled={uploading}
+              onChange={(event) => {
+                handleFileChange(event.target.files?.[0] || null);
+                event.target.value = "";
+              }}
             />
             <UploadCloud size={24} />
             <strong>{file ? file.name : "Drag and drop or choose a report"}</strong>
@@ -157,6 +188,7 @@ const UploadReportModal = ({ members, initialMember, onClose, onUploaded }) => {
           </div>
 
           {errors.file ? <span className="ui-field__error">{errors.file}</span> : null}
+          {uploadError ? <span className="reports-upload-retry">Your file and details are still selected. If the connection dropped, check the report list before retrying.</span> : null}
         </div>
 
         <div className="reports-upload-fields">
@@ -194,9 +226,11 @@ const UploadReportModal = ({ members, initialMember, onClose, onUploaded }) => {
           />
 
           {uploading ? (
-            <div className="reports-processing">
-              <LoaderCircle size={18} className="spin" />
-              <span>Uploading report...</span>
+            <div className="reports-processing" role="status" aria-live="polite">
+              <div><LoaderCircle size={18} className="spin" />
+                <span>{uploadPercent === 100 ? "Saving and checking report..." : uploadPercent === null ? "Uploading report..." : `Uploading report ${uploadPercent}%`}</span>
+              </div>
+              {uploadPercent !== null ? <progress max="100" value={uploadPercent} aria-label="Report upload progress" /> : null}
             </div>
           ) : null}
         </div>
@@ -206,11 +240,12 @@ const UploadReportModal = ({ members, initialMember, onClose, onUploaded }) => {
 };
 
 const Reports = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
   const { members, selfMember, selectedMember, activeView, loading: membersLoading } = useFamilyStore();
   const { user } = useAuth();
   const remoteReview = useProviders().gemini && user.aiConsent?.granted;
   const { reports, loading: reportsLoading, mutate, uploadReport, analyzeReport, deleteReport } = useReports();
-  const [showUpload, setShowUpload] = useState(false);
+  const [showUpload, setShowUpload] = useState(() => searchParams.get("upload") === "1");
   const [memberFilter, setMemberFilter] = useState("all");
   const [typeFilter, setTypeFilter] = useState("all");
   const [startDate, setStartDate] = useState("");
@@ -230,6 +265,16 @@ const Reports = () => {
     }));
   }, [members, reports]);
   const hasReports = reportsWithMembers.length > 0;
+  const closeUpload = () => {
+    setShowUpload(false);
+    if (searchParams.has("upload")) {
+      setSearchParams((previous) => {
+        const next = new URLSearchParams(previous);
+        next.delete("upload");
+        return next;
+      }, { replace: true });
+    }
+  };
 
   const filteredReports = useMemo(
     () =>
@@ -256,9 +301,9 @@ const Reports = () => {
     setMemberFilter(selectedMember?._id || "all");
   }, [activeView, selfMember?._id, selectedMember?._id]);
 
-  const handleUploaded = async (formData) => {
-    await uploadReport(formData);
-    setShowUpload(false);
+  const handleUploaded = async (formData, onProgress) => {
+    await uploadReport(formData, onProgress);
+    closeUpload();
     trackEvent("report_uploaded", {
       active_view: activeView,
     });
@@ -452,7 +497,7 @@ const Reports = () => {
         </div>
       </PullToRefresh>
 
-      {showUpload ? <UploadReportModal members={availableMembers} initialMember={memberFilter} onClose={() => setShowUpload(false)} onUploaded={handleUploaded} /> : null}
+      {showUpload ? <UploadReportModal members={availableMembers} initialMember={memberFilter} onClose={closeUpload} onUploaded={handleUploaded} /> : null}
     </div>
   );
 };

@@ -1,5 +1,5 @@
 import { unsubscribePush } from "../hooks/usePush";
-import React, { useEffect, useReducer } from "react";
+import React, { useEffect, useReducer, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { clearSessionData } from "../lib/swr-cache";
 import api from "../lib/api";
@@ -74,6 +74,7 @@ export const AuthProvider = ({ children }) => {
     };
   });
   const navigate = useNavigate();
+  const authActionVersion = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -86,25 +87,28 @@ export const AuthProvider = ({ children }) => {
     window.addEventListener("storage", onStorage);
 
     const bootstrap = async () => {
+      const bootstrapVersion = authActionVersion.current;
+      const shouldIgnore = () => cancelled || authActionVersion.current !== bootstrapVersion;
       dispatch({ type: "AUTH_LOADING", payload: true });
 
       const hasStoredUser = Boolean(parseStoredUser().user);
 
       for (let attempt = 0; attempt < SESSION_BOOTSTRAP_DELAYS_MS.length; attempt += 1) {
-        if (cancelled) {
+        if (shouldIgnore()) {
           return;
         }
 
         if (attempt > 0) {
           await sleep(SESSION_BOOTSTRAP_DELAYS_MS[attempt]);
-          if (cancelled) {
+          if (shouldIgnore()) {
             return;
           }
         }
 
         try {
           const data = await api.get("/auth/session", { skipAuth: true });
-          if (!cancelled && data?.user) {
+          if (shouldIgnore()) return;
+          if (data?.user) {
             if (parseStoredUser().user?.id !== data.user.id) clearSessionData();
             localStorage.removeItem("token");
             localStorage.setItem("user", JSON.stringify(data.user));
@@ -115,11 +119,10 @@ export const AuthProvider = ({ children }) => {
               },
             });
           }
-          if (!cancelled) {
-            dispatch({ type: "AUTH_LOADING", payload: false });
-          }
+          dispatch({ type: "AUTH_LOADING", payload: false });
           return;
         } catch (error) {
+          if (shouldIgnore()) return;
           if (
             isRecoverableBootstrapError(error) &&
             hasStoredUser &&
@@ -128,12 +131,9 @@ export const AuthProvider = ({ children }) => {
             continue;
           }
 
-          if (!cancelled) {
-            clearSessionData();
-            dispatch({ type: "AUTH_CLEAR" });
-
-            dispatch({ type: "AUTH_LOADING", payload: false });
-          }
+          clearSessionData();
+          dispatch({ type: "AUTH_CLEAR" });
+          dispatch({ type: "AUTH_LOADING", payload: false });
 
           return;
         }
@@ -169,6 +169,7 @@ export const AuthProvider = ({ children }) => {
         user: data.user,
       },
     });
+    dispatch({ type: "AUTH_LOADING", payload: false });
   };
 
   const updateUser = (nextUserOrUpdater) => {
@@ -194,6 +195,8 @@ export const AuthProvider = ({ children }) => {
   };
 
   const login = async (credentials, options = {}) => {
+    authActionVersion.current += 1;
+    dispatch({ type: "AUTH_LOADING", payload: false });
     try {
       const data = await api.post("/auth/login", credentials);
       setAuthenticatedState(data);
@@ -205,6 +208,8 @@ export const AuthProvider = ({ children }) => {
   };
 
   const signup = async (userData, options = {}) => {
+    authActionVersion.current += 1;
+    dispatch({ type: "AUTH_LOADING", payload: false });
     try {
       const data = await api.post("/auth/signup", userData);
       setAuthenticatedState(data);
@@ -216,6 +221,7 @@ export const AuthProvider = ({ children }) => {
   };
 
   const logout = async () => {
+    authActionVersion.current += 1;
     await unsubscribePush().catch(() => {});
     try {
       await api.post("/auth/logout", {}, { skipAuth: true });

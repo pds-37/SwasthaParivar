@@ -10,6 +10,10 @@
   gap: var(--space-6);
 }
 
+.dashboard-mobile-focus {
+  display: none;
+}
+
 .dashboard-overview {
   position: relative;
   overflow: hidden;
@@ -945,5 +949,62 @@
 
   .dashboard-rail-hero__metrics {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 48rem) {
+  .family-dashboard-shell .dashboard-overview__visual,
+  .family-dashboard-shell .dashboard-overview__cta {
+    display: none;
+  }
+
+  .family-dashboard-shell .dashboard-overview {
+    padding: var(--space-5);
+  }
+
+  .family-dashboard-shell .dashboard-mobile-focus {
+    display: grid;
+    gap: var(--space-3);
+    padding: var(--space-5);
+  }
+
+  .dashboard-mobile-focus h2,
+  .dashboard-mobile-focus p {
+    margin: 0;
+  }
+
+  .dashboard-mobile-focus p {
+    color: var(--color-text-secondary);
+  }
+
+  .dashboard-mobile-focus__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .family-dashboard-shell > .dashboard-quick-actions {
+    order: 2;
+  }
+
+  .family-dashboard-shell > .dashboard-family-members {
+    order: 3;
+  }
+
+  .family-dashboard-shell > .dashboard-grid {
+    order: 4;
+  }
+
+  .family-dashboard-shell .dashboard-actions-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3);
+  }
+
+  .family-dashboard-shell .dashboard-action-tile {
+    padding: var(--space-4);
+  }
+
+  .family-dashboard-shell .dashboard-action-tile > span:last-child {
+    display: none;
   }
 }
