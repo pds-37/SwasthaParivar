@@ -47,15 +47,12 @@ const buildExportText = (packet) => {
     ["SwasthaParivar Doctor Packet", [`Generated: ${new Date().toLocaleString("en-IN")}`]],
     ["User concern", [data.userConcern || "Not recorded"]],
     ["Triage", [`Tier: ${data.triageTier || "Not recorded"}`, `Risk: ${data.riskLevel || "Not recorded"}`]],
-    [
-      "AI Machine Learning Diagnostic & Explainability",
-      [
-        `Random Forest Prediction: ${data.randomForestRisk}`,
-        `Calibrated Probability (LogReg): ${(Number(data.logisticProbability || 0) * 100).toFixed(1)}%`,
-        `Clinical Rules Verdict: ${data.clinicalRulesVerdict}`,
-        `Decision Tree Rule Path: ${Array.isArray(data.decisionTreeReasoning) && data.decisionTreeReasoning.length ? data.decisionTreeReasoning.join(" => ") : "None extracted"}`,
-      ],
-    ],
+    ...(data.randomForestRisk !== "NOT_EVALUATED" ? [[
+      "Archived research model output (not a diagnosis)",
+      [`Earlier dataset class: ${data.randomForestRisk}`,
+        `Earlier model score: ${(Number(data.logisticProbability || 0) * 100).toFixed(1)}%`,
+        "This score has not been clinically validated and does not determine personal risk."],
+    ]] : []),
     ["Gemini Clinical Narrative Summary", [data.geminiSummary || data.summary]],
     ["Summary", [data.summary]],
     ["Context checked", data.contextChecked],

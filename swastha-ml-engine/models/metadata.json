@@ -1,119 +1,132 @@
 {
-  "modelVersion": "measured-bp-v2",
-  "trainingDate": "2026-12-28T21:26:45.512008+00:00",
-  "datasetSource": "Bundled UCI heart disease CSV",
+  "modelVersion": "nhanes-cvd-history-v1",
+  "trainingDate": "2026-12-29T11:42:17.293904+00:00",
+  "datasetSource": "CDC NHANES public-use 2013-2018",
+  "outcome": "Self-reported prior coronary heart disease or heart attack",
   "features": [
     "age_years",
-    "systolic_mmhg"
+    "systolic_mmhg",
+    "diastolic_mmhg"
   ],
-  "labelMapping": {
-    "0": [
-      0
-    ],
-    "1": [
-      1
-    ],
-    "2": [
-      2,
-      3,
-      4
-    ]
-  },
-  "inputRows": 920,
-  "recordCount": 860,
-  "trainCount": 668,
-  "testCount": 192,
-  "split": "GroupShuffleSplit by input pair, seed 42",
-  "trainBounds": {
-    "age_years": [
-      29.0,
-      77.0
-    ],
-    "systolic_mmhg": [
-      80.0,
-      200.0
-    ]
-  },
-  "majorityBaselineAccuracy": 0.4427,
-  "forestSelection": {
-    "strategy": "5-fold StratifiedGroupKFold by input pair on training data",
-    "objective": "macro F1",
-    "candidates": 18,
-    "selected": {
-      "class_weight": "balanced",
-      "max_depth": 5,
-      "min_samples_leaf": 5
+  "recordCount": 15582,
+  "trainingRows": 10624,
+  "testRows": 4958,
+  "selection": {
+    "trainCycle": "2013-2014",
+    "validationCycle": "2015-2016",
+    "objective": "weighted Brier score",
+    "candidates": {
+      "logistic_l2_c0.1": {
+        "rows": 5271,
+        "positiveRows": 342,
+        "weightedPrevalence": 0.05191,
+        "rocAuc": 0.83336,
+        "averagePrecision": 0.19601,
+        "brier": 0.04499,
+        "baselineBrier": 0.04921
+      },
+      "logistic_l2_c1": {
+        "rows": 5271,
+        "positiveRows": 342,
+        "weightedPrevalence": 0.05191,
+        "rocAuc": 0.83346,
+        "averagePrecision": 0.1976,
+        "brier": 0.045,
+        "baselineBrier": 0.04921
+      },
+      "gradient_boosting_7": {
+        "rows": 5271,
+        "positiveRows": 342,
+        "weightedPrevalence": 0.05191,
+        "rocAuc": 0.82853,
+        "averagePrecision": 0.19185,
+        "brier": 0.04506,
+        "baselineBrier": 0.04921
+      },
+      "gradient_boosting_15": {
+        "rows": 5271,
+        "positiveRows": 342,
+        "weightedPrevalence": 0.05191,
+        "rocAuc": 0.82454,
+        "averagePrecision": 0.18016,
+        "brier": 0.0454,
+        "baselineBrier": 0.04921
+      },
+      "random_forest": {
+        "rows": 5271,
+        "positiveRows": 342,
+        "weightedPrevalence": 0.05191,
+        "rocAuc": 0.82604,
+        "averagePrecision": 0.19116,
+        "brier": 0.04496,
+        "baselineBrier": 0.04921
+      }
     },
-    "meanMacroF1": 0.4461,
-    "stdMacroF1": 0.0404
+    "selected": "random_forest"
   },
-  "evaluationMetrics": {
-    "rf_risk_classifier": {
-      "accuracy": 0.4688,
-      "balancedAccuracy": 0.4589,
-      "macroF1": 0.4488,
-      "confusionMatrix": [
-        [
-          47,
-          15,
-          23
-        ],
-        [
-          19,
-          17,
-          22
-        ],
-        [
-          13,
-          10,
-          26
-        ]
-      ]
+  "holdoutCycle": "2017-2018",
+  "holdoutMetrics": {
+    "rows": 4958,
+    "positiveRows": 336,
+    "weightedPrevalence": 0.05485,
+    "rocAuc": 0.80226,
+    "averagePrecision": 0.17877,
+    "brier": 0.04832,
+    "baselineBrier": 0.05185
+  },
+  "subgroupChecks": {
+    "men": {
+      "rows": 2410,
+      "positiveRows": 246,
+      "weightedPrevalence": 0.08032,
+      "rocAuc": 0.82048,
+      "averagePrecision": 0.27677,
+      "brier": 0.06775,
+      "baselineBrier": 0.07467
     },
-    "logreg_benchmark": {
-      "accuracy": 0.4323,
-      "balancedAccuracy": 0.4265,
-      "macroF1": 0.3938,
-      "confusionMatrix": [
-        [
-          45,
-          12,
-          28
-        ],
-        [
-          22,
-          8,
-          28
-        ],
-        [
-          12,
-          7,
-          30
-        ]
-      ]
+    "women": {
+      "rows": 2548,
+      "positiveRows": 90,
+      "weightedPrevalence": 0.03077,
+      "rocAuc": 0.78574,
+      "averagePrecision": 0.11165,
+      "brier": 0.02994,
+      "baselineBrier": 0.03027
     },
-    "dt_explainer": {
-      "accuracy": 0.4688,
-      "balancedAccuracy": 0.4635,
-      "macroF1": 0.4603,
-      "confusionMatrix": [
-        [
-          41,
-          28,
-          16
-        ],
-        [
-          17,
-          29,
-          12
-        ],
-        [
-          13,
-          16,
-          20
-        ]
-      ]
+    "age_20_to_49": {
+      "rows": 2229,
+      "positiveRows": 20,
+      "weightedPrevalence": 0.00726,
+      "rocAuc": 0.60199,
+      "averagePrecision": 0.01079,
+      "brier": 0.0073,
+      "baselineBrier": 0.00921
+    },
+    "age_50_to_80": {
+      "rows": 2729,
+      "positiveRows": 316,
+      "weightedPrevalence": 0.10638,
+      "rocAuc": 0.64844,
+      "averagePrecision": 0.18687,
+      "brier": 0.09273,
+      "baselineBrier": 0.09802
     }
   },
-  "intendedUse": "Research only. No clinical validation or patient-level calibration."
+  "weighting": "WTMEC2YR normalized within each cycle",
+  "inputBounds": {
+    "age_years": [
+      20,
+      80
+    ],
+    "systolic_mmhg": [
+      70,
+      250
+    ],
+    "diastolic_mmhg": [
+      30,
+      150
+    ]
+  },
+  "sourceManifest": "data/nhanes_sources.json",
+  "intendedUse": "Cross-sectional research comparison only, not future risk, diagnosis, triage, or treatment."
 }

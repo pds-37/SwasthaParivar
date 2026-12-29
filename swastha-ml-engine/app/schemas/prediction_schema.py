@@ -1,16 +1,22 @@
-"""The classifier only accepts measurements present in both data sources."""
-from typing import Literal
-from pydantic import BaseModel, ConfigDict, Field
+"""Inputs available in the app and the NHANES research response contract."""
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-FEATURES = ["age_years", "systolic_mmhg"]
-VERSION = "measured-bp-v2"
-LABELS = ["LOW_RISK", "MEDIUM_RISK", "HIGH_RISK"]
+FEATURES = ["age_years", "systolic_mmhg", "diastolic_mmhg"]
+VERSION = "nhanes-cvd-history-v1"
+OUTCOME = "Self-reported prior coronary heart disease or heart attack"
 
 
 class PatientFeatures(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
-    age_years: int = Field(ge=18, le=120)
-    systolic_mmhg: float = Field(gt=0, le=300)
+    age_years: int = Field(ge=20, le=80)
+    systolic_mmhg: float = Field(ge=70, le=250)
+    diastolic_mmhg: float = Field(ge=30, le=150)
+
+    @model_validator(mode="after")
+    def check_pressure(self):
+        if self.systolic_mmhg <= self.diastolic_mmhg:
+            raise ValueError("Systolic pressure must exceed diastolic pressure")
+        return self
 
 
 class PredictionRequest(BaseModel):
@@ -19,32 +25,17 @@ class PredictionRequest(BaseModel):
     features: PatientFeatures
 
 
-class PrimaryPrediction(BaseModel):
-    riskLevel: Literal["LOW_RISK", "MEDIUM_RISK", "HIGH_RISK"]
-    riskClassCode: int
-    classProbabilities: dict[str, float]
-
-
-class Benchmark(BaseModel):
-    highClassProbability: float = Field(ge=0, le=1)
-
-
-class Explanation(BaseModel):
-    decisionPath: list[str]
-    treeClassCode: int
-
-
-class UnifiedInferenceResponse(BaseModel):
+class AssociationResponse(BaseModel):
     status: str = "SUCCESS"
     memberId: str
     modelVersion: str
-    holdoutAccuracy: float
-    baselineAccuracy: float
+    outcome: str = OUTCOME
+    estimatedPrevalence: float = Field(ge=0, le=1)
+    holdoutRocAuc: float = Field(ge=0, le=1)
+    holdoutBrier: float = Field(ge=0, le=1)
+    baselineBrier: float = Field(ge=0, le=1)
     inferenceTimeMs: float
-    primaryPrediction: PrimaryPrediction
-    benchmarkValidation: Benchmark
-    explainableDecision: Explanation
     clinicalDisclaimer: str = (
-        "Exploratory UCI class comparison only. Home measurements may differ from resting BP. "
-        "These classes do not determine personal health risk or treatment."
+        "This is an association with past self-reported disease in a US survey. "
+        "It does not predict future disease or determine personal medical risk."
     )

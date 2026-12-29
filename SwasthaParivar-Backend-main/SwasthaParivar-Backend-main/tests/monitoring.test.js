@@ -14,12 +14,31 @@ const person = { _id: "abc", age: 32, health: {
 } };
 
 test("classifier uses the selected profile and most recent valid-date BP, even if pulse was logged later", () => {
-  assert.deepEqual(extractFeatures(person), { age_years: 32, systolic_mmhg: 119 });
+  assert.deepEqual(extractFeatures(person), { age_years: 32, systolic_mmhg: 119, diastolic_mmhg: 72 });
   for (const value of [null, {}, { ...person, age: 0 }, { ...person, childSensitive: true },
     { ...person, health: { bloodPressure: [{ date: time(31), value: "122/75" }] } },
     { ...person, health: { bloodPressure: [{ date: time(1), value: "oops" }] } }]) {
     assert.equal(extractFeatures(value), null);
   }
+});
+
+test("research association accepts only the expected outcome and records the comparison", async () => {
+  const transport = { post: async (_path, body) => ({ data: {
+    memberId: body.memberId, modelVersion: "nhanes-cvd-history-v1",
+    outcome: "Self-reported prior coronary heart disease or heart attack",
+    estimatedPrevalence: 0.06, holdoutRocAuc: 0.80226,
+    holdoutBrier: 0.04832, baselineBrier: 0.05185,
+  } }) };
+  const saved = [];
+  const result = await requestMlPrediction({ userId: "user", member: person }, transport,
+    { create: async item => saved.push(item) });
+  assert.equal(result.mlAvailable, true);
+  assert.equal(result.comparison.prevalence, 0.06);
+  assert.equal(saved[0].prediction, "RESEARCH_ASSOCIATION");
+  const malformed = { post: async (_path, body) => ({ data: {
+    ...(await transport.post(_path, body)).data, outcome: "Future heart attack risk",
+  } }) };
+  assert.equal((await requestMlPrediction({ member: person }, malformed)).mlAvailable, false);
 });
 
 test("no transport for missing measurements, no made-up prediction on malformed reply or timeout", async () => {
