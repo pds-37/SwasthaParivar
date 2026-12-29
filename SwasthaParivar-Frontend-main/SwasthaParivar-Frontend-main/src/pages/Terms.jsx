@@ -9,7 +9,7 @@ const Terms = () => {
     <div className="legal-page">
       <Helmet>
         <title>Terms of Service | SwasthaParivar</title>
-        <meta name="description" content="Read the SwasthaParivar Terms of Service to understand the rules that govern access to our family care tools." />
+        <meta name="description" content="Read the terms that govern use of SwasthaParivar's family health organization tools." />
         <link rel="canonical" href="https://swasthaparivar.priyanshut.dev/terms" />
       </Helmet>
       <Navigation variant="public" />

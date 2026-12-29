@@ -9,7 +9,7 @@ const Privacy = () => {
     <div className="legal-page">
       <Helmet>
         <title>Privacy Policy | SwasthaParivar</title>
-        <meta name="description" content="Read the SwasthaParivar privacy policy to understand how we collect, use, and protect your family's health data." />
+        <meta name="description" content="Read how SwasthaParivar collects, uses, and protects family health data and what controls are available to users." />
         <link rel="canonical" href="https://swasthaparivar.priyanshut.dev/privacy" />
       </Helmet>
       <Navigation variant="public" />

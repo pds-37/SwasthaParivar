@@ -41,7 +41,7 @@ const Pricing = () => (
   <div className="app-shell" style={{ maxWidth: "72rem", margin: "0 auto", paddingBlock: "2rem" }}>
     <Helmet>
       <title>Pricing | SwasthaParivar</title>
-      <meta name="description" content="Simple and transparent pricing plans for SwasthaParivar. Choose the right plan to manage your family's health." />
+      <meta name="description" content="Core SwasthaParivar family health tools are free during launch. Family sharing is included, and referrals can unlock 30 days of Pro without payment." />
       <link rel="canonical" href="https://swasthaparivar.priyanshut.dev/pricing" />
     </Helmet>
     <section

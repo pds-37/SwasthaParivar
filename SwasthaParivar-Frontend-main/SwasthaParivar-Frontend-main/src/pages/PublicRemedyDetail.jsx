@@ -40,8 +40,8 @@ export default function PublicRemedyDetail() {
   return (
     <div className="remedy-detail">
       <Helmet>
-        <title>{remedy.name} | Natural Ayurvedic Remedy | SwasthaParivar</title>
-        <meta name="description" content={`Learn how to prepare ${remedy.name} for ${remedy.symptoms}. Full Ayurvedic recipe, ingredients, and safety tips for your family.`} />
+        <title>{remedy.name} | SwasthaParivar</title>
+        <meta name="description" content={remedy.description} />
         <link rel="canonical" href={`https://swasthaparivar.priyanshut.dev/remedy/${encodeURIComponent(remedy.id)}`} />
         <script type="application/ld+json">
           {JSON.stringify(structuredData)}

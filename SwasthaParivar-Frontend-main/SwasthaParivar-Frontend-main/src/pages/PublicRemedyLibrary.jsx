@@ -31,13 +31,17 @@ export default function PublicRemedyLibrary() {
   const sector = SECTORS.find(item => item.id === sectorId);
   const featuredRemedies = useMemo(() => REMEDIES_DATA.filter(recipe =>
     !sector || recipe.tags.includes(sector.tag)), [sector]);
+  const topic = sector?.label.replace("&", "and");
+  const pageTitle = topic ? `${topic} Preparations | SwasthaParivar` : "Family Remedy Library | SwasthaParivar";
+  const pageDescription = topic
+    ? `Browse traditional ${topic.toLowerCase()} preparations with ingredients and preparation steps. Check suitability with a clinician.`
+    : "Browse eight traditional preparations with ingredient lists and preparation steps. Check suitability with a clinician before use.";
 
   return (
     <div className="public-library">
       <Helmet>
-        <title>Remedy Library | SwasthaParivar - Natural Ayurvedic Home Remedies</title>
-        <meta name="description" content="Browse traditional preparations by ingredient and topic." />
-        <meta name="keywords" content="ayurvedic remedies, home remedies, natural medicine, tulsi kadha, turmeric milk, herbal healing" />
+        <title>{pageTitle}</title>
+        <meta name="description" content={pageDescription} />
         <link rel="canonical" href={`https://swasthaparivar.priyanshut.dev/remedy-library${sector ? `/${sector.id}` : ""}`} />
       </Helmet>
 
