@@ -47,9 +47,9 @@ const Landing = () => {
   return (
     <div className="landing-page">
       <Helmet>
-        <title>SwasthaParivar | Care for every family member, all in one place</title>
-        <meta name="description" content="SwasthaParivar brings reminders, records, reports, remedies, and AI guidance into one connected care system that helps your whole family stay organized, safer, and on track." />
-        <link rel="canonical" href="https://swastha-parivar-ten.vercel.app/" />
+        <title>Family Health Records & Medication Reminders | SwasthaParivar</title>
+        <meta name="description" content="Organize family health records, medication reminders, reports, and appointments in one place with SwasthaParivar. Keep each family member's care context together." />
+        <link rel="canonical" href="https://swasthaparivar.priyanshut.dev/" />
       </Helmet>
       <Navigation variant="public" />
 
@@ -193,6 +193,31 @@ const Landing = () => {
           <div className="landing-howto__note">
             <CircleHelp size={18} />
             <span>{howToUseNote}</span>
+          </div>
+        </section>
+
+        <section className="landing-howto" aria-labelledby="family-health-questions">
+          <div className="landing-section-head landing-howto__head">
+            <span className="eyebrow">Family health questions</span>
+            <h2 className="text-h2" id="family-health-questions">How does SwasthaParivar help families stay organized?</h2>
+            <p className="text-body-md">
+              SwasthaParivar gives each family member a place for health records, reports, and care reminders.
+              You can review the right person’s history before a visit and keep follow-up tasks together.
+            </p>
+          </div>
+          <div className="landing-howto__grid">
+            <article className="landing-howto__card card">
+              <h3 className="text-h4">Can I manage medication reminders for more than one person?</h3>
+              <p className="text-body-sm">Yes. Add family members and organize medication, checkup, and vaccination reminders by person.</p>
+            </article>
+            <article className="landing-howto__card card">
+              <h3 className="text-h4">Can I keep reports and health records together?</h3>
+              <p className="text-body-sm">Yes. Save records and reports in the household workspace so care context is easier to find.</p>
+            </article>
+            <article className="landing-howto__card card">
+              <h3 className="text-h4">Does AI guidance replace medical care?</h3>
+              <p className="text-body-sm">No. AI guidance is informational support. A clinician should assess symptoms, diagnoses, and treatment decisions.</p>
+            </article>
           </div>
         </section>
 

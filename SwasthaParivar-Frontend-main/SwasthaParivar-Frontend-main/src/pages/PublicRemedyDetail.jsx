@@ -29,6 +29,7 @@ export default function PublicRemedyDetail() {
   const structuredData = {
     "@context": "https://schema.org/",
     "@type": "Recipe",
+    "url": `https://swasthaparivar.priyanshut.dev/remedy/${encodeURIComponent(remedy.id)}`,
     "name": remedy.name,
     "description": remedy.description,
     "recipeIngredient": remedy.ingredients,
@@ -41,6 +42,7 @@ export default function PublicRemedyDetail() {
       <Helmet>
         <title>{remedy.name} | Natural Ayurvedic Remedy | SwasthaParivar</title>
         <meta name="description" content={`Learn how to prepare ${remedy.name} for ${remedy.symptoms}. Full Ayurvedic recipe, ingredients, and safety tips for your family.`} />
+        <link rel="canonical" href={`https://swasthaparivar.priyanshut.dev/remedy/${encodeURIComponent(remedy.id)}`} />
         <script type="application/ld+json">
           {JSON.stringify(structuredData)}
         </script>

@@ -6,7 +6,9 @@
   "scripts": {
     "test": "node --test monitoring.test.js",
     "dev": "vite",
+    "prebuild": "node scripts/generate-sitemap.mjs",
     "build": "vite build",
+    "postbuild": "node scripts/prerender-public.mjs",
     "analyze:bundle": "vite-bundle-visualizer --output bundle-stats.html --open false",
     "lint": "eslint .",
     "preview": "vite preview"

@@ -38,7 +38,7 @@ export default function PublicRemedyLibrary() {
         <title>Remedy Library | SwasthaParivar - Natural Ayurvedic Home Remedies</title>
         <meta name="description" content="Browse traditional preparations by ingredient and topic." />
         <meta name="keywords" content="ayurvedic remedies, home remedies, natural medicine, tulsi kadha, turmeric milk, herbal healing" />
-        <link rel="canonical" href="https://swasthaparivar.app/remedy-library" />
+        <link rel="canonical" href={`https://swasthaparivar.priyanshut.dev/remedy-library${sector ? `/${sector.id}` : ""}`} />
       </Helmet>
 
       <section className="library-hero">

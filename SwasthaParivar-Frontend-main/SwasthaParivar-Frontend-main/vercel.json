@@ -44,6 +44,12 @@
       "source": "/ingest/:path*",
       "destination": "https://us.i.posthog.com/:path*"
     },
+    { "source": "/pricing", "destination": "/pricing/index.html" },
+    { "source": "/privacy", "destination": "/privacy/index.html" },
+    { "source": "/terms", "destination": "/terms/index.html" },
+    { "source": "/remedy-library", "destination": "/remedy-library/index.html" },
+    { "source": "/remedy-library/:sectorId", "destination": "/remedy-library/:sectorId/index.html" },
+    { "source": "/remedy/:id", "destination": "/remedy/:id/index.html" },
     {
       "source": "/(.*)",
       "destination": "/index.html"

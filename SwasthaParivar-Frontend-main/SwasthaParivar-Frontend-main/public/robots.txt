@@ -1,10 +1,5 @@
 User-agent: *
 Allow: /
-Allow: /remedy-library
-Allow: /pricing
-Allow: /privacy
-Allow: /terms
-
 # Disallow internal and auth routes
 Disallow: /auth
 Disallow: /join/
@@ -17,8 +12,5 @@ Disallow: /ai-chat
 Disallow: /settings
 Disallow: /reminders
 
-# Host
-Host: https://swastha-parivar-ten.vercel.app
-
 # Sitemaps
-Sitemap: https://swastha-parivar-ten.vercel.app/sitemap.xml
+Sitemap: https://swasthaparivar.priyanshut.dev/sitemap.xml
