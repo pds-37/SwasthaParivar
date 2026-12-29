@@ -9,6 +9,12 @@
   padding: var(--space-8) var(--space-6) var(--space-12);
 }
 
+#home,
+#features,
+#how-to-use {
+  scroll-margin-top: 7rem;
+}
+
 .landing-hero {
   min-height: calc(100vh - 6rem);
   display: grid;

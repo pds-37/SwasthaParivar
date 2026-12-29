@@ -3,6 +3,7 @@ import { Link, useLocation } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
 import Navigation from "../components/Navigation";
 import { PUBLIC_GUIDES } from "../data/publicGuides";
+import { Button } from "../components/ui";
 import "./Landing.css";
 
 export default function PublicGuide() {
@@ -40,7 +41,7 @@ export default function PublicGuide() {
             <h2 className="text-h2">Bring your family's care into one place</h2>
             <p className="text-body-md">Create an account to organize records and reminders. Use a clinician for diagnosis and treatment decisions.</p>
           </div>
-          <Link to="/auth?mode=signup">Create a free account</Link>
+          <Button as={Link} to="/auth?mode=signup" size="lg">Create a free account</Button>
         </section>
         <p className="text-body-md">
           <Link to={guide.relatedPath}>{guide.relatedLabel}</Link>

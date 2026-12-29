@@ -21,6 +21,7 @@ import {
   Sparkles,
   SunMedium,
   Users,
+  X,
 } from "lucide-react";
 
 import ProfileAvatar from "./common/ProfileAvatar";
@@ -34,11 +35,11 @@ import { Button, Modal } from "./ui";
 import "./Navigation.css";
 
 const publicLinks = [
-  { href: "#home", label: "Home" },
-  { href: "#features", label: "Features" },
-  { href: "#how-to-use", label: "How to use" },
-  { href: "#features", label: "Family AI" },
-  { href: "#features", label: "Reminders" },
+  { path: "/#features", label: "Features" },
+  { path: "/#how-to-use", label: "How it works" },
+  { path: "/family-health-records", label: "Guides" },
+  { path: "/remedy-library", label: "Remedies" },
+  { path: "/pricing", label: "Pricing" },
 ];
 
 const primaryLinks = [
@@ -74,12 +75,22 @@ const Navigation = ({ variant = "app" }) => {
   const navigate = useNavigate();
   const isPublic = variant === "public";
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [publicMenuOpen, setPublicMenuOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
   const [pushStatus, setPushStatus] = useState("loading");
 
   useEffect(() => {
     if (user) getSubscriptionStatus().then(setPushStatus);
   }, [user, location.pathname]);
+
+  useEffect(() => {
+    if (!publicMenuOpen) return undefined;
+    const closeOnEscape = (event) => {
+      if (event.key === "Escape") setPublicMenuOpen(false);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [publicMenuOpen]);
 
   const handleSubscribePush = async () => {
     const result = await subscribePush();
@@ -152,21 +163,47 @@ const Navigation = ({ variant = "app" }) => {
 
           <nav className="public-nav__links" aria-label="Public navigation">
             {publicLinks.map((link) => (
-              <a key={link.label} href={link.href}>
+              <Link key={link.label} to={link.path}>
                 {link.label}
-              </a>
+              </Link>
             ))}
           </nav>
 
           <div className="public-nav__actions">
-            <button type="button" className="icon-btn" onClick={toggleTheme} aria-label="Toggle theme">
+            <button type="button" className="icon-btn public-nav__theme-button" onClick={toggleTheme} aria-label="Toggle theme">
               {mode === "dark" ? <SunMedium size={18} /> : <Moon size={18} />}
             </button>
-            <Button as={Link} to="/auth?mode=signin" size="sm">
-              Launch App
+            <Button as={Link} to="/auth?mode=signin" size="sm" className="public-nav__signin">
+              Sign in
             </Button>
+            <button
+              type="button"
+              className="icon-btn public-nav__menu-button"
+              onClick={() => setPublicMenuOpen((open) => !open)}
+              aria-label={publicMenuOpen ? "Close menu" : "Open menu"}
+              aria-expanded={publicMenuOpen}
+              aria-controls="public-mobile-nav"
+            >
+              {publicMenuOpen ? <X size={20} /> : <Menu size={20} />}
+            </button>
           </div>
         </div>
+        <nav id="public-mobile-nav" className="public-nav__mobile-links" aria-label="Mobile public navigation" hidden={!publicMenuOpen}>
+          {publicLinks.map((link) => (
+            <Link key={link.label} to={link.path} onClick={() => setPublicMenuOpen(false)}>
+              {link.label}<ArrowRight size={16} aria-hidden="true" />
+            </Link>
+          ))}
+          <Link to="/auth?mode=signup" onClick={() => setPublicMenuOpen(false)}>
+            Get started<ArrowRight size={16} aria-hidden="true" />
+          </Link>
+          <Link to="/auth?mode=signin" onClick={() => setPublicMenuOpen(false)}>
+            Sign in<ArrowRight size={16} aria-hidden="true" />
+          </Link>
+          <button type="button" onClick={toggleTheme}>
+            Switch to {mode === "dark" ? "light" : "dark"} mode
+          </button>
+        </nav>
       </header>
     );
   }

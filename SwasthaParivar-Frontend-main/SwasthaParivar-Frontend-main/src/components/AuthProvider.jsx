@@ -4,7 +4,6 @@ import { useNavigate } from "react-router-dom";
 import { clearSessionData } from "../lib/swr-cache";
 import api from "../lib/api";
 import { AuthContext } from "./auth-context";
-import AppLoader from "./AppLoader";
 import { identifyAnalyticsUser, resetAnalytics } from "../utils/analytics";
 
 const parseStoredUser = () => {
@@ -243,7 +242,7 @@ export const AuthProvider = ({ children }) => {
         updateUser,
       }}
     >
-      {state.loading ? <AppLoader /> : children}
+      {children}
     </AuthContext.Provider>
   );
 };
