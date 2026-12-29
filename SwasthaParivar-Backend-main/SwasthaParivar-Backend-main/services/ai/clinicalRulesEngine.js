@@ -163,9 +163,8 @@ export function researchSummary(mlPrediction) {
     verdict: "RESEARCH_ONLY",
     comparison: mlPrediction.comparison,
     modelVersion: mlPrediction.modelVersion,
-    rfRisk: mlPrediction.prediction,
-    logisticProbability: mlPrediction.probability,
-    decisionPath: mlPrediction.decisionPath,
+    outcome: "Self-reported prior coronary heart disease or heart attack",
+    estimatedPrevalence: mlPrediction.probability,
   };
 }
 

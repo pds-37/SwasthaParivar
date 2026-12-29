@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: swasthaparivar-research-ml
+    runtime: python
+    plan: free
+    rootDir: swastha-ml-engine
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: ML_REQUIRE_TOKEN
+        value: "true"
+      - key: ML_SERVICE_TOKEN
+        sync: false

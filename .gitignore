@@ -4,3 +4,4 @@ dist/
 /.local/
 __pycache__/
 *.pyc
+swastha-ml-engine/data/source_cache/

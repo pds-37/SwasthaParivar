@@ -1258,10 +1258,14 @@ const Conversation = () => {
                     {message.comparison && (
                       <details className="chat-comparison">
                         <summary>Research comparison · excluded from advice</summary>
-                        <p>Using age and a recent systolic reading, the random forest selected dataset class {message.comparison.classCode} of 0–2.
-                          {" "}The UCI data used resting pressure. Home measurements can differ.</p>
-                        <p>The model scored {(message.comparison.accuracy * 100).toFixed(2)}% on held-out rows against a {(message.comparison.baseline * 100).toFixed(2)}% majority-class baseline.
-                          {" "}These results cannot establish your medical risk.</p>
+                        {typeof message.comparison.prevalence === "number" ? (
+                          <>
+                            <p>Using age and a recent blood pressure reading, the model estimated that {(message.comparison.prevalence * 100).toFixed(1)}% of comparable survey records reported prior coronary heart disease or heart attack. The CDC survey was conducted in the US. Home readings can differ from its examination readings.</p>
+                            <p>On the later survey cycle, the model’s ROC AUC was {message.comparison.rocAuc.toFixed(3)} and Brier score was {message.comparison.brier.toFixed(3)}, compared with {message.comparison.baselineBrier.toFixed(3)} for a constant-rate baseline. This does not predict future disease or establish your personal medical risk.</p>
+                          </>
+                        ) : (
+                          <p>Earlier UCI model selected dataset class {message.comparison.classCode} of 0–2. This archived result does not establish your medical risk.</p>
+                        )}
                       </details>
                     )}
 

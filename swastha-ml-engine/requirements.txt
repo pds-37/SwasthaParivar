@@ -1,5 +1,5 @@
 # SwasthaParivar AI/ML Microservice Dependencies
-# Match scikit-learn to the bundled serialized models.
+# Match scikit-learn to the bundled serialized research model.
 
 fastapi>=0.109.0
 uvicorn[standard]>=0.27.0

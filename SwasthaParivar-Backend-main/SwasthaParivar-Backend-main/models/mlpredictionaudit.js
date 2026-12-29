@@ -15,7 +15,7 @@ const mlPredictionAuditSchema = new mongoose.Schema(
     },
     prediction: {
       type: String,
-      enum: ["LOW_RISK", "MEDIUM_RISK", "HIGH_RISK", "MODEL_NOT_READY", "FALLBACK"],
+      enum: ["LOW_RISK", "MEDIUM_RISK", "HIGH_RISK", "RESEARCH_ASSOCIATION", "MODEL_NOT_READY", "FALLBACK"],
       required: true,
     },
     probability: {
@@ -36,7 +36,7 @@ const mlPredictionAuditSchema = new mongoose.Schema(
     modelVersion: {
       type: String,
       required: true,
-      default: "measured-bp-v2",
+      default: "nhanes-cvd-history-v1",
     },
     clinicalOverrideStatus: {
       type: String,

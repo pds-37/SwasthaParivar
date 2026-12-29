@@ -7,9 +7,11 @@ const api = axios.create({
   baseURL: process.env.ML_SERVICE_URL || "http://127.0.0.1:8000",
   timeout: 1500,
   maxRedirects: 0,
+  headers: process.env.ML_SERVICE_TOKEN ? { "x-ml-service-token": process.env.ML_SERVICE_TOKEN } : {},
 });
 const DAY = 86400000;
-const labels = ["LOW_RISK", "MEDIUM_RISK", "HIGH_RISK"];
+const VERSION = "nhanes-cvd-history-v1";
+const OUTCOME = "Self-reported prior coronary heart disease or heart attack";
 
 export function parsePressure(value) {
   const match = String(value ?? "").trim().match(/^(\d{2,3})\s*\/\s*(\d{2,3})$/);
@@ -19,12 +21,12 @@ export function parsePressure(value) {
 
 export function extractFeatures(member, now = Date.now()) {
   const age = member?.age;
-  if (!Number.isInteger(age) || age < 18 || member.childSensitive) return null;
+  if (!Number.isInteger(age) || age < 20 || age > 80 || member.childSensitive) return null;
   const recent = (member.health?.bloodPressure || [])
     .filter(({ date }) => Date.parse(date) <= now && Date.parse(date) >= now - 30 * DAY)
     .sort((a, b) => Date.parse(b.date) - Date.parse(a.date))[0];
   const bp = parsePressure(recent?.value);
-  return bp ? { age_years: age, systolic_mmhg: bp.systolic } : null;
+  return bp ? { age_years: age, systolic_mmhg: bp.systolic, diastolic_mmhg: bp.diastolic } : null;
 }
 
 export function dailyRows(health, now = Date.now()) {
@@ -73,19 +75,19 @@ export async function requestMlPrediction({ userId, member }, transport = api, a
   let result;
   try {
     const { data } = await transport.post("/api/v1/predict", { memberId: requestId, features });
-    const prediction = data?.primaryPrediction?.riskLevel;
-    const probability = data?.benchmarkValidation?.highClassProbability;
-    const decisionPath = data?.explainableDecision?.decisionPath;
-    if (data?.memberId !== requestId || data?.modelVersion !== "measured-bp-v2" ||
-        !labels.includes(prediction) || !Number.isFinite(probability) || probability < 0 ||
-        probability > 1 || !Array.isArray(decisionPath) ||
-        ![data.holdoutAccuracy, data.baselineAccuracy].every((v) => Number.isFinite(v) && v >= 0 && v <= 1)) {
+    const probability = data?.estimatedPrevalence;
+    if (data?.memberId !== requestId || data?.modelVersion !== VERSION || data?.outcome !== OUTCOME ||
+        !Number.isFinite(probability) || probability < 0 || probability > 1 ||
+        ![data.holdoutRocAuc, data.holdoutBrier, data.baselineBrier]
+          .every((v) => Number.isFinite(v) && v >= 0 && v <= 1)) {
       throw new Error("Invalid comparison");
     }
     result = {
-      mlAvailable: true, prediction, probability, decisionPath, modelVersion: data.modelVersion,
+      mlAvailable: true, prediction: "RESEARCH_ASSOCIATION", probability,
+      decisionPath: [], modelVersion: data.modelVersion,
       comparison: {
-        classCode: labels.indexOf(prediction), accuracy: data.holdoutAccuracy, baseline: data.baselineAccuracy,
+        prevalence: probability, rocAuc: data.holdoutRocAuc,
+        brier: data.holdoutBrier, baselineBrier: data.baselineBrier,
       },
     };
   } catch (error) {

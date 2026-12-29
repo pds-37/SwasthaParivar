@@ -70,7 +70,12 @@ export const aiMemoryBodySchema = z.object({
         classCode: z.number().int().min(0).max(2),
         accuracy: z.number().min(0).max(1),
         baseline: z.number().min(0).max(1),
-      }).optional().nullable(),
+      }).or(z.object({
+        prevalence: z.number().min(0).max(1),
+        rocAuc: z.number().min(0).max(1),
+        brier: z.number().min(0).max(1),
+        baselineBrier: z.number().min(0).max(1),
+      })).optional().nullable(),
       triageSummary: z
         .object({
           tier: z.string().trim().max(32).optional(),

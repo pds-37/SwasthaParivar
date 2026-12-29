@@ -7,7 +7,7 @@ On this Windows computer, double-click **Start SwasthaParivar.cmd** or run `npm.
 
 See the [monitoring and setup guide](docs/monitoring.md) for working features, prerequisites and the local integration check. See the [model guide](swastha-ml-engine/README.md) for measured inputs, metrics and API compatibility.
 
-The Health page supports foreground Bluetooth heart rate readings, PCA charts, opt-in caregiver check-ins and voluntary federated pulse training. The chat classifier is a research comparison. The retrained forest scored 46.88% on 192 held-out rows against a majority baseline of 44.27%. It has no role in medical triage.
+The Health page supports foreground Bluetooth heart rate readings, PCA charts, opt-in caregiver check-ins and voluntary federated pulse training. The chat model compares age and blood pressure with past self-reported coronary disease or heart attack in public CDC survey data. On a later survey cycle, its ROC AUC was 0.8023 and Brier score was 0.0483 versus 0.0519 for a constant-rate baseline. These findings are not a prediction of future disease and have no role in medical triage.
 
 The academic proposal below describes the broader design. Its descriptions of edge storage, secure aggregation, automatic fall detection, background sensor ingestion and emergency dispatch are proposed capabilities. Use the two guides above for the implemented behavior.
 

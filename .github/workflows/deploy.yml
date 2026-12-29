@@ -96,6 +96,7 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     env:
       RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+      RENDER_ML_DEPLOY_HOOK_URL: ${{ secrets.RENDER_ML_DEPLOY_HOOK_URL }}
       VERCEL_DEPLOY_HOOK_URL: ${{ secrets.VERCEL_DEPLOY_HOOK_URL }}
     steps:
       - name: Trigger Render deploy hook
@@ -105,3 +106,7 @@ jobs:
       - name: Trigger Vercel deploy hook
         if: ${{ env.VERCEL_DEPLOY_HOOK_URL != '' }}
         run: curl -fsSL -X POST "$VERCEL_DEPLOY_HOOK_URL"
+
+      - name: Trigger research model deploy hook
+        if: ${{ env.RENDER_ML_DEPLOY_HOOK_URL != '' }}
+        run: curl -fsSL -X POST "$RENDER_ML_DEPLOY_HOOK_URL"

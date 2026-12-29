@@ -71,7 +71,8 @@ const messageSchema = new mongoose.Schema(
       default: null,
     },
     comparison: {
-      type: new mongoose.Schema({ classCode: Number, accuracy: Number, baseline: Number }, { _id: false }),
+      type: new mongoose.Schema({ classCode: Number, accuracy: Number, baseline: Number,
+        prevalence: Number, rocAuc: Number, brier: Number, baselineBrier: Number }, { _id: false }),
       default: null,
     },
     triageSummary: {

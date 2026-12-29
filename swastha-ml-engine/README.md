@@ -1,6 +1,54 @@
-# SwasthaParivar research service
+# SwasthaParivar research model
 
-Run these commands in this directory with Python 3.12 or newer. Retrain after changing the input contract or the scikit-learn version. Use only artifacts produced by a trusted training run.
+This service compares an adult's age and a recent blood-pressure reading with
+**self-reported prior coronary heart disease or heart attack** in the US NHANES
+survey. It estimates an association with past history. It does not predict a
+future event, establish personal risk, diagnose disease, or direct treatment.
+Home readings are not interchangeable with a rested examination reading.
+
+## Public data and reproducibility
+
+The checked-in `data/nhanes_cvd_2013_2018.csv.gz` is a 15,582-row extract of
+public-use CDC data. It contains no survey respondent sequence number. Its
+source files, SHA-256 checksums, and cycle sizes are in `data/nhanes_sources.json`.
+To regenerate it from the official CDC files, run `python scripts/fetch_nhanes.py`
+with internet access. The script checks source hashes against the manifest and
+stops if a source changed. Review any revision before using
+`--accept-source-changes`. The nine original XPT files remain in ignored
+`data/source_cache/`.
+
+The outcome is a **yes** to either [NHANES MCQ160C or MCQ160E](https://wwwn.cdc.gov/Nchs/Data/Nhanes/Public/2017/DataFiles/MCQ_J.htm),
+with both responses known. Inputs are age and the first complete valid pair of
+[NHANES blood-pressure readings](https://wwwn.cdc.gov/Nchs/Data/Nhanes/Public/2017/DataFiles/BPX_J.htm).
+Survey exam weights `WTMEC2YR` are normalized within each cycle for training
+and scoring. This does not implement the full clustered NHANES design for
+uncertainty estimates. See [CDC analytic guidance](https://wwwn.cdc.gov/Nchs/Nhanes/QualityAnalysesGuidelines.aspx).
+
+The training script fits five candidate models on 2013–2014 and selects the
+lowest weighted Brier score on 2015–2016. It refits that model on both earlier
+cycles, then evaluates it once on the untouched 2017–2018 cycle. The selected
+model is a shallow random forest. The app sends only age, systolic and
+diastolic pressure. It does not send sex, race, symptoms, or a database ID.
+`sex_code` is kept only to check subgroup performance.
+
+| 2017–2018 holdout | Value |
+| --- | ---: |
+| Records, reported cases | 4,958, 336 |
+| Weighted prevalence | 5.49% |
+| ROC AUC | 0.8023 |
+| Average precision | 0.1788 |
+| Brier score | 0.0483 |
+| Constant-rate baseline Brier | 0.0519 |
+
+ROC AUC was 0.8205 for men and 0.7857 for women. Within ages 20–49 it was
+0.6020, with only 20 reported cases. Within ages 50–80 it was 0.6484. Much of
+the overall discrimination reflects age differences. The source is a US
+cross-sectional survey, and the model has no prospective or clinical validation.
+The group figures are exploratory and should not be used to make decisions.
+
+## Train and test
+
+Use Python 3.12 or newer and a trusted copy of this repository.
 
 ```sh
 python -m pip install -r requirements.txt
@@ -9,36 +57,44 @@ python -m unittest test_engine
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Keep this service on loopback or a private network. It does not implement user authentication. Express resolves the authorized profile and forwards the numerical inputs. Set `ML_SERVICE_URL` on the Express server if the service runs elsewhere.
-
-## Prediction contract
-
-`GET /health` reports whether the three classifiers and scaler are available. `POST /api/v1/predict` accepts the following shape. The gateway uses a fresh request identifier in the legacy `memberId` field. It does not send a database ID.
+`GET /health` returns 503 if the artifact is missing or the required production
+token is unset. `POST /api/v1/predict` accepts the following body. It returns
+`estimatedPrevalence`, `holdoutRocAuc`, `holdoutBrier`, and `baselineBrier`.
 
 ```json
-{"memberId":"example","features":{"age_years":32,"systolic_mmhg":119}}
+{"memberId":"random-request-id","features":{"age_years":42,"systolic_mmhg":124,"diastolic_mmhg":78}}
 ```
 
-The input schema has changed. Upgrade the Node and Python services together. The former 17-field vector is rejected. The endpoint returns 422 for unsupported measurements and 503 for missing models. The Node client skips profiles with unknown age, children, and records without a paired blood pressure reading in the past 30 days. It uses the latest eligible timestamp and requires a parseable pressure pair. The current training ranges are 29–77 years and 80–200 mmHg. These are dataset bounds only.
+The gateway creates a random request identifier, resolves the authorized
+profile and forwards only these numbers. It skips members younger than 20,
+those older than 80, and those without a blood-pressure pair in the past
+30 days. Unsupported readings receive 422. The backend omits the research
+comparison when the service is unavailable. Neither chat route uses the
+model's output for triage or care instructions.
 
-The training pipeline reads the bundled CSV, takes observed age and resting blood pressure, excludes missing or invalid rows and groups UCI targets 0, 1 and 2–4 into classes 0, 1 and 2. Home measurements may have different conditions. Identical age-pressure pairs stay on the same side of the split. The CSV has no patient identifiers to support patient-level validation. Of 920 rows, 860 remained, including 668 for training and 192 for evaluation.
+## Deployment
 
-| Model | Accuracy | Balanced accuracy | Macro F1 |
-| --- | ---: | ---: | ---: |
-| Random forest | 46.88% | 45.89% | 0.4488 |
-| Logistic regression | 43.23% | 42.65% | 0.3938 |
-| Decision tree | 46.88% | 46.35% | 0.4603 |
+The root [Render Blueprint](../render.yaml) describes the Python web service.
+Set the **same** strong `ML_SERVICE_TOKEN` on this service and on the Express
+backend. Set the backend `ML_SERVICE_URL` to the Python service's HTTPS origin.
+The Blueprint sets `ML_REQUIRE_TOKEN=true`. With no token, readiness fails.
+Keep this service behind trusted network controls where possible. The token
+guards prediction requests, while `/health` remains public for platform checks.
+If using Render deploy hooks, add this service's hook as the GitHub Actions
+secret `RENDER_ML_DEPLOY_HOOK_URL` after provisioning it. The existing backend
+hook controls the Express service separately.
 
-Always predicting the training majority class scored 44.27% on this split. The v2 forest uses 150 trees. Its depth, minimum leaf size and class weighting were chosen using macro F1 across five grouped folds of the training subset only. The selected configuration averaged 0.4461 macro F1. This evaluation uses the same holdout as the earlier model, so external validation is still needed. Neither these labels nor logistic scores establish individual medical risk. The tree path describes the separate decision tree. Both chat routes isolate these results from advice, medication decisions and triage. The legacy class strings remain in the gateway response for compatibility. The UI shows a collapsed research comparison with the holdout results.
+The frontend can deploy independently, but its research comparison appears
+only after the Python service and backend are both deployed and connected.
+The Python model's scikit-learn version is pinned because serialized joblib
+artifacts should be loaded with a matching version. Train trusted artifacts
+only.
 
-## PCA contract
+## PCA endpoint
 
-`POST /api/v1/projection` accepts up to 90 ordered rows of numerical readings. Express keeps dates locally and transmits only the last recorded value per measurement per UTC day. It splits a blood pressure pair into systolic and diastolic values.
-
-```json
-{"rows":[{"weight":63,"sleep":6},{"weight":62,"sleep":7},{"weight":64,"sleep":7}]}
-```
-
-The service selects the varying feature subset with the largest product of complete days and columns. It needs at least three complete days and two varying columns. It standardizes each column, fits PCA and returns up to three components with explained variance and original row indices. No missing values are invented. Coordinates may rotate or change sign after new data arrives because the basis is refitted.
-
-With ten previous complete days, a separate historical fit compares the latest complete point against earlier reconstruction errors and distances. Exceeding 1.5 times the previous maximum on either statistic triggers an exploratory chart annotation. The chart never triggers a caregiver notification. See [monitoring](../docs/monitoring.md) for the independent save-time checks.
+`POST /api/v1/projection` accepts up to 90 ordered rows of numerical readings.
+Express keeps dates locally and transmits only the last recorded value per
+measurement per UTC day. It splits a blood-pressure pair into systolic and
+diastolic values. The service needs at least three complete days and two
+varying columns. It refits the exploratory projection when new data arrives,
+so axes may rotate. Its annotations never trigger caregiver alerts.
