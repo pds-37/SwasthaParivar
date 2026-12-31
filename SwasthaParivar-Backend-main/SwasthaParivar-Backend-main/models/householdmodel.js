@@ -27,6 +27,16 @@ const householdSchema = new mongoose.Schema({
     default: "active",
     index: true,
   },
+  location: {
+    pincode: { type: String, default: "", index: true },
+    district: { type: String, default: "", index: true },
+    state: { type: String, default: "" },
+    ward: { type: String, default: "" },
+    coordinates: {
+      type: [Number], // [longitude, latitude]
+      default: [],
+    },
+  },
 }, { timestamps: true });
 
 householdSchema.index({ createdByUserId: 1, createdAt: -1 });

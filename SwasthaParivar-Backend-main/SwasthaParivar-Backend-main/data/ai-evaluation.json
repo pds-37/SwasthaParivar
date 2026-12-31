@@ -1,0 +1,54 @@
+{
+  "generatedAt": "2026-12-31T15:56:35.764202+00:00",
+  "dataset": "synthetic-v1",
+  "retrieval": {
+    "version": "tfidf-lsa-hybrid-v1",
+    "cases": 24,
+    "recallAt5": 1,
+    "latencyP50Ms": 3.57,
+    "latencyP95Ms": 5.33
+  },
+  "trends": {
+    "version": "rolling-mad-iforest-v1",
+    "cases": 40,
+    "rollingMad": {
+      "tp": 20,
+      "fp": 0,
+      "tn": 20,
+      "fn": 0,
+      "precision": 1,
+      "recall": 1,
+      "falsePositiveRate": 0
+    },
+    "isolationForest": {
+      "tp": 20,
+      "fp": 8,
+      "tn": 12,
+      "fn": 0,
+      "precision": 0.7143,
+      "recall": 1,
+      "falsePositiveRate": 0.4
+    }
+  },
+  "dataQuality": {
+    "cases": 3,
+    "emptyHistoryStatus": "insufficient_history",
+    "duplicateRowsRetained": 1,
+    "invalidRowsRetained": 0
+  },
+  "answerGrounding": null,
+  "limitations": "Synthetic metric queries and injected spikes only. No clinical or generated-answer validation.",
+  "citationContract": {
+    "version": "citation-id-validation-v1",
+    "cases": 6,
+    "passed": 6,
+    "measuredAt": "2026-12-31T15:57:10.658Z"
+  },
+  "numericGrounding": {
+    "version": "number-membership-v1",
+    "cases": 4,
+    "unsupportedCases": 3,
+    "acceptedUnsupported": 0,
+    "unsupportedAcceptanceRate": 0
+  }
+}

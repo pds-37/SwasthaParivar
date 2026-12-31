@@ -18,6 +18,7 @@ import { FamilyStoreProvider } from "./store/family-store";
 import { UIStoreProvider } from "./store/ui-store";
 import { initAnalytics, trackEvent } from "./utils/analytics";
 import { sessionCache } from "./lib/swr-cache";
+import { PERMISSIONS, hasPermission } from "./lib/permissions";
 
 const Auth = lazy(() => import("./pages/Auth"));
 const Landing = lazy(() => import("./pages/Landing"));
@@ -32,12 +33,23 @@ const MemberProfile = lazy(() => import("./pages/MemberProfile"));
 const Reports = lazy(() => import("./pages/Reports"));
 const Remedies = lazy(() => import("./pages/remedies.jsx"));
 const AIChat = lazy(() => import("./pages/AIChat"));
+const AIIntelligence = lazy(() => import("./pages/AIIntelligence"));
+const HealthTimeline = lazy(() => import("./pages/HealthTimeline"));
+const DistrictCommandCenter = lazy(() => import("./pages/DistrictCommandCenter"));
+const AshaWorkerPortal = lazy(() => import("./pages/AshaWorkerPortal"));
 const Reminders = lazy(() => import("./pages/Reminders"));
 const Settings = lazy(() => import("./pages/Settings"));
 const PublicRemedyLibrary = lazy(() => import("./pages/PublicRemedyLibrary"));
 const PublicRemedyDetail = lazy(() => import("./pages/PublicRemedyDetail"));
 const PublicGuide = lazy(() => import("./pages/PublicGuide"));
 const MotionDiv = motion.div;
+
+const RoleProtectedRoute = ({ permission, children }) => {
+  const { user, loading } = useAuth();
+  if (loading) return <PageSkeleton />;
+  if (!user || !hasPermission(user, permission)) return <Navigate to="/dashboard" replace />;
+  return children;
+};
 
 const RouteScreen = ({ page, componentProps }) => {
   const location = useLocation();
@@ -197,6 +209,22 @@ const AppRoutes = () => {
             <RouteScreen page={Remedies} />
           </ProtectedLayout>
         }
+      />
+      <Route
+        path="/health/timeline"
+        element={<ProtectedLayout><RouteScreen page={HealthTimeline} /></ProtectedLayout>}
+      />
+      <Route
+        path="/ai/intelligence"
+        element={<ProtectedLayout><RouteScreen page={AIIntelligence} /></ProtectedLayout>}
+      />
+      <Route
+        path="/command-center"
+        element={<ProtectedLayout><RoleProtectedRoute permission={PERMISSIONS.DISTRICT_OVERVIEW}><RouteScreen page={DistrictCommandCenter} /></RoleProtectedRoute></ProtectedLayout>}
+      />
+      <Route
+        path="/asha-portal"
+        element={<ProtectedLayout><RoleProtectedRoute permission={PERMISSIONS.SURVEY_SUBMIT}><RouteScreen page={AshaWorkerPortal} /></RoleProtectedRoute></ProtectedLayout>}
       />
       <Route
         path="/ai-chat"

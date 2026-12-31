@@ -1,5 +1,6 @@
 // models/user.js
 import mongoose from "mongoose";
+import { ROLES } from "../config/roles.js";
 
 const badgeSchema = new mongoose.Schema({
   id: {
@@ -82,6 +83,24 @@ const userSchema = new mongoose.Schema({
     enum: ["free", "pro", "family"],
     default: "free",
     index: true,
+  },
+  role: {
+    type: String,
+    enum: ROLES,
+    default: "user",
+    index: true,
+  },
+  secondaryRoles: [
+    {
+      type: String,
+      enum: ROLES,
+    },
+  ],
+  assignedScope: {
+    state: { type: String, default: "", trim: true },
+    district: { type: String, default: "", trim: true },
+    pincode: { type: String, default: "", trim: true },
+    facilityId: { type: String, default: "", trim: true },
   },
   referralCode: {
     type: String,

@@ -1,11 +1,11 @@
-import { reviewDocument } from "../services/ai/processing.js";
-import { sendPush } from "./notificationController.js";
 import Report from "../models/reportmodel.js";
 import householdService from "../services/household/HouseholdService.js";
+import reportStorageService from "../services/storage/reportStorageService.js";
 import { securityEmitter } from "../services/diContainer.js";
 import securityConfig from "../config/security.config.js";
 import { reviewHealthAttachment } from "../services/ai/reportReviewService.js";
 import aiContextService from "../services/ai/aiContextService.js";
+import { logger } from "../utils/logger.js";
 import {
   MAX_UPLOAD_BYTES,
   buildSignedDownloadToken,
@@ -16,6 +16,9 @@ import {
 } from "../utils/fileUpload.js";
 import { sendError, sendSuccess } from "../utils/apiResponse.js";
 import { buildPaginationMeta, parsePagination } from "../utils/pagination.js";
+import { labResultsSchema } from "../services/ai/labExtractionService.js";
+import { reviewDocument } from "../services/ai/processing.js";
+import { sendPush } from "./notificationController.js";
 
 const buildSignedUrl = (req, reportId, expiresAt) => {
   const token = buildSignedDownloadToken(reportId, expiresAt);
@@ -32,16 +35,24 @@ const serializeReport = (req, report) => {
     reportType: plain.reportType,
     notes: plain.notes,
     aiSummary: plain.aiSummary || "",
+    labResults: readLabResults(plain.labResultsJson),
     originalName: plain.originalName,
     storedFileName: plain.storedFileName,
     mimeType: plain.mimeType,
     size: plain.size,
+    storageProvider: plain.storageProvider || "mongodb_buffer",
+    encryptedAtRest: plain.encryptedAtRest ?? true,
     createdAt: plain.createdAt,
     updatedAt: plain.updatedAt,
     signedUrl: buildSignedUrl(req, plain._id, expiresAt),
     signedUrlExpiresAt: expiresAt,
   };
 };
+
+function readLabResults(raw) {
+  try { return labResultsSchema.parse(JSON.parse(raw || "[]")); }
+  catch { return []; }
+}
 
 const buildReportScope = (householdId, ownerId) =>
   householdId
@@ -84,17 +95,26 @@ export const listReports = async (req, res) => {
       meta: buildPaginationMeta({ ...pagination, total }),
     });
   } catch (error) {
+    logger.error({ err: error.message }, "Could not load reports");
     return sendError(res, {
       status: 500,
       code: "REPORT_LIST_FAILED",
       message: "Could not load reports",
-      details: error.message,
     });
   }
 };
 
 export const uploadReport = async (req, res) => {
   try {
+    let labResults = [];
+    if (req.body.labResults) {
+      try {
+        labResults = labResultsSchema.parse(JSON.parse(req.body.labResults));
+        if (labResults.length && req.body.labConfirmed !== "true") throw new Error("Review required");
+      } catch {
+        return sendError(res, { status: 400, code: "INVALID_LAB_RESULTS", message: "Review and confirm valid lab results before saving." });
+      }
+    }
     const householdContext = await householdService.getOptionalUserHouseholdContext(
       req.userId,
       "uploadReport"
@@ -132,11 +152,11 @@ export const uploadReport = async (req, res) => {
         eventType: "MALICIOUS_UPLOAD_ATTEMPT",
         severity: "critical",
         scoreDelta: securityConfig.threatThresholds.malwareUpload,
-        metadata: { 
-          originalName: req.file.originalname, 
+        metadata: {
+          originalName: req.file.originalname,
           claimedMime: req.file.mimetype,
-          actualMime: result?.mimeType || "unknown"
-        }
+          actualMime: result?.mimeType || "unknown",
+        },
       });
 
       return sendError(res, {
@@ -155,30 +175,59 @@ export const uploadReport = async (req, res) => {
       });
     }
 
-    const report = await Report.create({
+    const storedFileName = buildStoredFileName(result.extension);
+    const objectKey = reportStorageService.buildReportObjectKey({
       ownerId: req.userId,
       householdId: householdContext?.household?._id || null,
-      memberId: req.body.memberId,
-      reportType: req.body.reportType,
-      notes: req.body.notes || "",
-      aiSummary: "",
-      originalName: req.file.originalname,
-      storedFileName: buildStoredFileName(result.extension),
-      mimeType: result.mimeType,
-      size: req.file.size,
-      fileBuffer: req.file.buffer,
+      storedFileName,
     });
+
+    const storageResult = await reportStorageService.storeReportObject({
+      key: objectKey,
+      buffer: req.file.buffer,
+      contentType: result.mimeType,
+    });
+
+    let report;
+    try {
+      report = await Report.create({
+        ownerId: req.userId,
+        householdId: householdContext?.household?._id || null,
+        memberId: req.body.memberId,
+        reportType: req.body.reportType,
+        notes: req.body.notes || "",
+        aiSummary: "",
+        labResultsJson: labResults.length ? JSON.stringify(labResults) : "",
+        originalName: req.file.originalname,
+        storedFileName,
+        mimeType: result.mimeType,
+        size: req.file.size,
+        storageProvider: storageResult.storageProvider,
+        storageKey: storageResult.storageKey,
+        checksumSha256: storageResult.checksumSha256,
+        encryptedAtRest: storageResult.encryptedAtRest,
+        ...(storageResult.fileBuffer ? { fileBuffer: storageResult.fileBuffer } : {}),
+      });
+    } catch (dbError) {
+      await reportStorageService
+        .deleteReportObject({
+          storageProvider: storageResult.storageProvider,
+          storageKey: storageResult.storageKey,
+        })
+        .catch(() => {});
+      throw dbError;
+    }
 
     return sendSuccess(res, {
       status: 201,
       data: serializeReport(req, report),
     });
   } catch (error) {
+    logger.error({ err: error.message }, "Could not upload report");
     return sendError(res, {
       status: 500,
       code: "REPORT_UPLOAD_FAILED",
       message: "Could not upload report",
-      details: error.message,
     });
   }
 };
@@ -202,15 +251,37 @@ export const analyzeReport = async (req, res) => {
       });
     }
 
+    if (
+      req.query.presigned === "1" &&
+      report.storageProvider === "s3_r2" &&
+      report.storageKey &&
+      reportStorageService.isObjectStorageConfigured()
+    ) {
+      const presignedUrl = reportStorageService.buildPresignedGetUrl({
+        key: report.storageKey,
+        expiresInSeconds: 180,
+      });
+      if (presignedUrl) {
+        return res.redirect(302, presignedUrl);
+      }
+    }
+
+    const fileBuffer = await reportStorageService.readReportBuffer(report);
+    if (!fileBuffer) {
+      return sendError(res, {
+        status: 404,
+        code: "REPORT_CONTENT_MISSING",
+        message: "Report file content is unavailable",
+      });
+    }
+
     const memberResult = await householdService.findAccessibleMember(req.userId, report.memberId);
     const memberLabel = memberResult?.member?.name || "Family member";
-    
-    // Fetch the Health Memory (Shared Context)
     const healthContext = await aiContextService.getMemberHealthContext(req.userId, report.memberId);
-    
+
     let review;
     try {
-      review = await reviewDocument(req, report.fileBuffer, reviewHealthAttachment, {
+      review = await reviewDocument(req, fileBuffer, reviewHealthAttachment, {
         mimeType: report.mimeType, fileName: report.originalName, memberLabel, healthContext,
       });
     } catch {
@@ -227,7 +298,7 @@ export const analyzeReport = async (req, res) => {
       });
     }
 
-    report.aiSummary = review.summary.slice(0, 2000);
+    report.aiSummary = (review.summary || "").slice(0, 2000);
     await report.save();
     if (req.user.preferences?.notifications?.reports && req.user.pushSubscriptions?.length) {
       sendPush(req.user, "Report ready", "Open Reports to see your document.", { url: "/reports" }).catch(() => {});
@@ -237,11 +308,11 @@ export const analyzeReport = async (req, res) => {
       data: serializeReport(req, report),
     });
   } catch (error) {
+    logger.error({ err: error.message }, "Could not analyze report");
     return sendError(res, {
       status: 500,
       code: "REPORT_ANALYSIS_FAILED",
       message: "Could not analyze report",
-      details: error.message,
     });
   }
 };
@@ -250,7 +321,7 @@ export const reportLink = async (req, res) => {
   const report = await Report.findOne({
     _id: req.params.id,
     ...buildReportScope(req.householdContext?.household?._id, req.userId),
-  }).select("_id");
+  });
   if (!report) return sendError(res, { status: 404, code: "REPORT_NOT_FOUND", message: "Report not found" });
   return sendSuccess(res, { data: serializeReport(req, report) });
 };
@@ -297,21 +368,44 @@ export const downloadReport = async (req, res) => {
       });
     }
 
-    res.setHeader("Cache-Control", "private, no-store");
+    if (
+      req.query.presigned === "1" &&
+      report.storageProvider === "s3_r2" &&
+      report.storageKey &&
+      reportStorageService.isObjectStorageConfigured()
+    ) {
+      const presignedUrl = reportStorageService.buildPresignedGetUrl({
+        key: report.storageKey,
+        expiresInSeconds: 180,
+      });
+      if (presignedUrl) {
+        return res.redirect(302, presignedUrl);
+      }
+    }
+
+    const fileBuffer = await reportStorageService.readReportBuffer(report);
+    if (!fileBuffer) {
+      return sendError(res, {
+        status: 404,
+        code: "REPORT_CONTENT_MISSING",
+        message: "Report binary is unavailable",
+      });
+    }
+
     res.setHeader("Content-Type", report.mimeType);
-    res.setHeader("Content-Length", report.size);
+    res.setHeader("Content-Length", fileBuffer.length || report.size);
     res.setHeader(
       "Content-Disposition",
       `inline; filename="${encodeURIComponent(report.originalName)}"`
     );
 
-    return res.send(report.fileBuffer);
+    return res.send(fileBuffer);
   } catch (error) {
+    logger.error({ err: error.message }, "Could not download report");
     return sendError(res, {
       status: 500,
       code: "REPORT_DOWNLOAD_FAILED",
       message: "Could not download report",
-      details: error.message,
     });
   }
 };
@@ -335,18 +429,18 @@ export const deleteReport = async (req, res) => {
       });
     }
 
+    await reportStorageService.deleteReportObject(report);
     await Report.deleteOne({ _id: report._id });
 
     return sendSuccess(res, {
-      message: "Report deleted successfully",
+      data: { deleted: true, id: String(report._id) },
     });
   } catch (error) {
+    logger.error({ err: error.message }, "Could not delete report");
     return sendError(res, {
       status: 500,
       code: "REPORT_DELETE_FAILED",
       message: "Could not delete report",
-      details: error.message,
     });
   }
 };
-
