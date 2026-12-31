@@ -410,6 +410,7 @@ const HealthMonitor = () => {
               </div>
               {healthConnection?.status === "connected" ? <span className="badge badge--primary">Read only</span> : null}
             </section>
+            <TrendSignals key={member._id} memberId={member._id} />
             <section className="health-grid">
               {latestValues.map((metric) => (
                 <article key={metric.key} className="health-metric card">
@@ -584,3 +585,4 @@ const HealthMonitor = () => {
 };
 
 export default HealthMonitor;
+import TrendSignals from "../components/health/TrendSignals";

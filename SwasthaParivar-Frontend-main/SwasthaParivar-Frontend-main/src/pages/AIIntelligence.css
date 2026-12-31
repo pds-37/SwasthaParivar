@@ -1,0 +1,13 @@
+.intelligence-page { width: min(850px, 100%); margin: 0 auto; padding: 2rem 1rem; color: var(--text-primary, inherit); }
+.intelligence-page nav, .intelligence-page form { display: flex; gap: .75rem; margin: 1rem 0; }
+.intelligence-page form { flex-direction: column; }
+.intelligence-card { border: 1px solid #8885; border-radius: 14px; padding: 1.25rem; margin-top: 1rem; }
+.intelligence-page label { display: grid; gap: .4rem; }
+.intelligence-page select, .intelligence-page textarea { border: 1px solid #8888; border-radius: 8px; padding: .7rem; background: transparent; color: inherit; }
+.intelligence-page textarea { min-height: 90px; }
+.intelligence-page button, .trend-signals button { border: 1px solid #8888; border-radius: 8px; padding: .6rem .9rem; cursor: pointer; color: inherit; background: transparent; }
+.intelligence-page button[aria-pressed="true"] { background: #127b6960; }
+.intelligence-page button:disabled, .trend-signals button:disabled { opacity: .55; cursor: default; }
+.intelligence-page table { width: 100%; border-collapse: collapse; }
+.intelligence-page td, .intelligence-page th { text-align: left; border-bottom: 1px solid #8885; padding: .45rem; }
+.intelligence-answer { white-space: pre-wrap; }

@@ -11,6 +11,8 @@ export const reportUploadBodySchema = z.object({
   reportType: z.string().trim().min(2).max(80),
   notes: z.string().trim().max(500).optional().default(""),
   aiSummary: z.string().trim().max(2000).optional().default(""),
+  labResults: z.string().max(35000).optional(),
+  labConfirmed: z.enum(["true", "false"]).optional(),
 });
 
 export const reportParamsSchema = z.object({

@@ -14,6 +14,9 @@ import { Button, DatePicker, EmptyState, Modal, PullToRefresh, Select, Skeleton,
 import notify from "../lib/notify";
 import { useReports } from "../hooks/useReports";
 import { useFamilyStore } from "../store/family-store";
+import api from "../lib/api";
+import { Link } from "react-router-dom";
+import "./HealthTimeline.css";
 import { trackEvent } from "../utils/analytics";
 import "./Reports.css";
 
@@ -38,6 +41,10 @@ const UploadReportModal = ({ members, onClose, onUploaded }) => {
   const [dragOver, setDragOver] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [errors, setErrors] = useState({});
+  const [allowProvider, setAllowProvider] = useState(false);
+  const [extracting, setExtracting] = useState(false);
+  const [labResults, setLabResults] = useState(null);
+  const [confirmed, setConfirmed] = useState(false);
 
   React.useEffect(() => {
     if (members.length === 1 && members[0]?._id) {
@@ -47,16 +54,42 @@ const UploadReportModal = ({ members, onClose, onUploaded }) => {
 
   const handleFileChange = (nextFile) => {
     setFile(nextFile || null);
+    setLabResults(null);
+    setConfirmed(false);
+    setAllowProvider(false);
     setErrors((previous) => ({ ...previous, file: "" }));
     if (nextFile?.name) {
       setReportType(inferReportTypeFromFile(nextFile.name));
     }
   };
 
+  const extract = async () => {
+    if (!file || !memberId || !allowProvider) return;
+    setExtracting(true);
+    setErrors({});
+    try {
+      const data = new FormData();
+      data.append("file", file);
+      data.append("memberId", memberId);
+      data.append("allowProvider", "true");
+      const result = await api.post("/reports/extract", data, { suppressErrorToast: true });
+      setLabResults(result.results || []);
+      setConfirmed(false);
+    } catch (error) {
+      setErrors({ extraction: error.message || "Extraction failed. You can upload without extracted results." });
+    } finally { setExtracting(false); }
+  };
+
+  const editLab = (index, key, value) => {
+    setLabResults(rows => rows.map((row, i) => i === index ? { ...row, [key]: value } : row));
+    setConfirmed(false);
+  };
+
   const handleUpload = async () => {
     const nextErrors = {};
     if (!file) nextErrors.file = "Choose a report file before uploading.";
     if (!memberId) nextErrors.memberId = "Select a family member for this report.";
+    if (labResults?.length && !confirmed) nextErrors.extraction = "Review and confirm the extracted results first.";
     setErrors(nextErrors);
 
     if (Object.keys(nextErrors).length > 0) {
@@ -71,6 +104,10 @@ const UploadReportModal = ({ members, onClose, onUploaded }) => {
       formData.append("memberId", memberId);
       formData.append("reportType", reportType);
       formData.append("notes", notes);
+      if (labResults?.length) {
+        formData.append("labResults", JSON.stringify(labResults));
+        formData.append("labConfirmed", String(confirmed));
+      }
 
       await onUploaded(formData);
     } catch (error) {
@@ -101,7 +138,7 @@ const UploadReportModal = ({ members, onClose, onUploaded }) => {
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" onClick={handleUpload} loading={uploading}>
+          <Button variant="primary" onClick={handleUpload} loading={uploading} disabled={extracting}>
             Upload report
           </Button>
         </>
@@ -126,6 +163,7 @@ const UploadReportModal = ({ members, onClose, onUploaded }) => {
             <input
               id="report-file-picker"
               type="file"
+              disabled={extracting || uploading}
               accept=".pdf,image/*"
               onChange={(event) => handleFileChange(event.target.files?.[0] || null)}
             />
@@ -146,9 +184,13 @@ const UploadReportModal = ({ members, onClose, onUploaded }) => {
         <div className="reports-upload-fields">
           <Select
             label="Family member"
+            disabled={extracting || uploading}
             value={memberId}
             onChange={(event) => {
               setMemberId(event.target.value);
+              setLabResults(null);
+              setConfirmed(false);
+              setAllowProvider(false);
               setErrors((previous) => ({ ...previous, memberId: "" }));
             }}
             error={errors.memberId}
@@ -176,6 +218,30 @@ const UploadReportModal = ({ members, onClose, onUploaded }) => {
             value={notes}
             onChange={(event) => setNotes(event.target.value)}
           />
+          <label>
+            <input type="checkbox" checked={allowProvider} disabled={extracting || uploading}
+              onChange={e => setAllowProvider(e.target.checked)} />
+            {" "}Allow this file to be sent to the configured AI provider for lab extraction.
+          </label>
+          <Button variant="secondary" onClick={extract} disabled={!file || !memberId || !allowProvider || extracting || uploading}>
+            {extracting ? "Extracting…" : "Extract lab results"}
+          </Button>
+          {errors.extraction && <span role="alert">{errors.extraction}</span>}
+          {labResults !== null && <fieldset className="lab-review">
+            <legend>Review extracted results</legend>
+            <p>Check each value against the original report. Correct or remove uncertain rows.</p>
+            {!labResults.length && <p>No legible lab rows were found. You can still upload the report.</p>}
+            {labResults.map((row, index) => <div className="lab-review__row" key={index}>
+              {["name", "value", "unit", "referenceRange", "date"].map(key => <label key={key}>
+                {{ name: "Test", value: "Result", unit: "Unit", referenceRange: "Reference range", date: "Report or specimen date" }[key]}
+                <input type={key === "date" ? "date" : "text"} maxLength={100} value={row[key] || ""}
+                  onChange={e => editLab(index, key, key === "date" ? e.target.value || null : e.target.value)} />
+              </label>)}
+              <button type="button" onClick={() => { setLabResults(rows => rows.filter((_, i) => i !== index)); setConfirmed(false); }}>Remove row</button>
+            </div>)}
+            {!!labResults.length && <label><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />
+              {" "}I checked these results against the report.</label>}
+          </fieldset>}
 
           {uploading ? (
             <div className="reports-processing">
@@ -292,6 +358,7 @@ const Reports = () => {
                 Reports & records
               </span>
               <h1 className="text-h2">Keep every family report easy to find and easy to understand.</h1>
+              <Link to="/health/timeline">Open health timeline</Link>
               <p className="text-body-md">
                 {activeView === "self"
                   ? "Upload and review only your own reports, summaries, and documents from Self View."

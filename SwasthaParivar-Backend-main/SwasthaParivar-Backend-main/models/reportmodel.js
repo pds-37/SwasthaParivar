@@ -37,6 +37,7 @@ const reportSchema = new mongoose.Schema(
       default: "",
       maxlength: 2000,
     },
+    labResultsJson: { type: String, default: "", maxlength: 40000 },
     originalName: {
       type: String,
       required: true,
@@ -84,7 +85,7 @@ const reportSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-reportSchema.plugin(mongooseEncryptionGcm, { fields: ["notes", "aiSummary"] });
+reportSchema.plugin(mongooseEncryptionGcm, { fields: ["notes", "aiSummary", "labResultsJson"] });
 
 reportSchema.index({ ownerId: 1, createdAt: -1 });
 reportSchema.index({ householdId: 1, createdAt: -1 });

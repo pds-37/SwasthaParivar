@@ -33,6 +33,8 @@ const MemberProfile = lazy(() => import("./pages/MemberProfile"));
 const Reports = lazy(() => import("./pages/Reports"));
 const Remedies = lazy(() => import("./pages/remedies.jsx"));
 const AIChat = lazy(() => import("./pages/AIChat"));
+const AIIntelligence = lazy(() => import("./pages/AIIntelligence"));
+const HealthTimeline = lazy(() => import("./pages/HealthTimeline"));
 const Reminders = lazy(() => import("./pages/Reminders"));
 const Settings = lazy(() => import("./pages/Settings"));
 const PublicRemedyLibrary = lazy(() => import("./pages/PublicRemedyLibrary"));
@@ -206,6 +208,18 @@ const AppRoutes = () => {
         element={
           <ProtectedLayout>
             <RouteScreen page={Remedies} />
+          </ProtectedLayout>
+        }
+      />
+      <Route
+        path="/health/timeline"
+        element={<ProtectedLayout><RouteScreen page={HealthTimeline} /></ProtectedLayout>}
+      />
+      <Route
+        path="/ai/intelligence"
+        element={
+          <ProtectedLayout>
+            <RouteScreen page={AIIntelligence} />
           </ProtectedLayout>
         }
       />

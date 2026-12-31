@@ -20,6 +20,7 @@ import { requireFeature } from "../middleware/planGuard.js";
 import { aiRateLimiter } from "../middleware/rateLimiter.js";
 import { sendError, sendSuccess } from "../utils/apiResponse.js";
 import { validate } from "../middleware/validate.js";
+import intelligenceRoutes from "./intelligenceRoutes.js";
 import {
   aiAttachmentSchema,
   aiChatSchema,
@@ -32,6 +33,7 @@ import {
 } from "../validations/aiSchemas.js";
 
 const router = express.Router();
+router.use("/intelligence", intelligenceRoutes);
 
 router.get("/models", auth, async (req, res) => {
   try {

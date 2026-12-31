@@ -11,6 +11,9 @@ import {
   reportUploadBodySchema,
 } from "../validations/reportSchemas.js";
 import { MAX_UPLOAD_BYTES } from "../utils/fileUpload.js";
+import { extractReportPreview } from "../controllers/reportIntelligenceController.js";
+import timelineRoutes from "./timelineRoutes.js";
+import { aiRateLimiter } from "../middleware/rateLimiter.js";
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -21,6 +24,8 @@ const upload = multer({
 
 const router = express.Router();
 
+router.use("/timeline", timelineRoutes);
+router.post("/extract", auth, aiRateLimiter.middleware(), upload.single("file"), extractReportPreview);
 router.get("/", auth, validate(reportListQuerySchema, "query"), listReports);
 router.post("/upload", auth, upload.single("file"), validate(reportUploadBodySchema), uploadReport);
 router.post(

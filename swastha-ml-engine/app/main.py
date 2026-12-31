@@ -18,6 +18,7 @@ import logging
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.routers.prediction_router import router as prediction_router
+from app.routers.intelligence_router import router as intelligence_router
 
 logging.basicConfig(
     level=logging.INFO,
@@ -67,3 +68,4 @@ app.add_middleware(
 
 # Mount primary inference routing namespace
 app.include_router(prediction_router)
+app.include_router(intelligence_router)

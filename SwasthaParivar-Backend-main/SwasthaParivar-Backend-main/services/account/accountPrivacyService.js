@@ -14,6 +14,8 @@ import MLPredictionAudit from "../../models/mlpredictionaudit.js";
 import PromptLog from "../../models/PromptLog.js";
 import Reminder from "../../models/remindermodel.js";
 import Report from "../../models/reportmodel.js";
+import HealthTimelineEvent from "../../models/healthtimelineevent.js";
+import aesGcmService from "../crypto/AesGcmService.js";
 import SecurityEvent from "../../models/SecurityEvent.js";
 import Session from "../../models/Session.js";
 import SymptomEpisode from "../../models/symptomepisode.js";
@@ -109,6 +111,7 @@ export async function exportUserAccountData(userId) {
     legacyHealthRecords,
     reminders,
     reports,
+    timelineEvents,
     aiMemories,
     aiInsights,
     aiChatLogs,
@@ -121,6 +124,7 @@ export async function exportUserAccountData(userId) {
     HealthRecord.find({ memberId: { $in: memberIds } }).sort({ date: -1 }).lean(),
     Reminder.find({ ownerId: userId, deletedAt: null }).sort({ createdAt: -1 }).lean(),
     Report.find(reportScope).select("-fileBuffer -storageKey").sort({ createdAt: -1 }).lean(),
+    HealthTimelineEvent.find({ ownerId: userId }).sort({ date: -1 }).lean(),
     AIMemory.find({ ownerId: userId }).sort({ updatedAt: -1 }).lean(),
     AIInsight.find({ ownerId: userId }).sort({ createdAt: -1 }).lean(),
     AIChatLog.find({ ownerId: userId }).sort({ createdAt: -1 }).lean(),
@@ -148,7 +152,11 @@ export async function exportUserAccountData(userId) {
     healthRecords: activeHealthSnapshots,
     legacyHealthRecords,
     reminders,
-    reports,
+    reports: reports.map(report => ({ ...report, ...(report.labResultsJson ? {
+      labResultsJson: aesGcmService.decrypt(report.labResultsJson),
+    } : {}) })),
+    timelineEvents: timelineEvents.map(event => ({ ...event,
+      title: aesGcmService.decrypt(event.title), details: aesGcmService.decrypt(event.details) })),
     aiMemories,
     aiInsights,
     aiChatLogs,
@@ -243,6 +251,7 @@ export async function deleteUserAccountData(userId) {
     HealthRecord.deleteMany({ memberId: { $in: memberIds } }),
     Reminder.deleteMany({ ownerId: userId }),
     Report.deleteMany({ ownerId: userId }),
+    HealthTimelineEvent.deleteMany({ ownerId: userId }),
     AIMemory.deleteMany({ ownerId: userId }),
     AIInsight.deleteMany({ ownerId: userId }),
     AIChatLog.deleteMany({ ownerId: userId }),

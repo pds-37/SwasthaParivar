@@ -8,6 +8,7 @@ import HealthRecord from "../models/healthrecord.js";
 import Consent from "../models/Consent.js";
 import Reminder from "../models/remindermodel.js";
 import Report from "../models/reportmodel.js";
+import HealthTimelineEvent from "../models/healthtimelineevent.js";
 import AIMemory from "../models/aimemorymodel.js";
 import AIInsight from "../models/aiinsightmodel.js";
 import AIChatLog from "../models/aichatlog.js";
@@ -162,6 +163,7 @@ describe("Phase 8 & 9 DPDP Account Privacy and Report Storage Tests", () => {
       capturedReportFilter = filter;
       return makeLeanChain([{ _id: "r1", title: "Lab CBC", storageProvider: "s3_r2" }]);
     });
+    t.mock.method(HealthTimelineEvent, "find", () => makeLeanChain([]));
     t.mock.method(AIMemory, "find", () => makeLeanChain([]));
     t.mock.method(AIInsight, "find", () => makeLeanChain([]));
     t.mock.method(AIChatLog, "find", () => makeLeanChain([]));
@@ -219,6 +221,7 @@ describe("Phase 8 & 9 DPDP Account Privacy and Report Storage Tests", () => {
     t.mock.method(HealthRecord, "deleteMany", async () => { deletedModels.push("HealthRecord"); });
     t.mock.method(Reminder, "deleteMany", async () => { deletedModels.push("Reminder"); });
     t.mock.method(Report, "deleteMany", async () => { deletedModels.push("Report"); });
+    t.mock.method(HealthTimelineEvent, "deleteMany", async () => { deletedModels.push("HealthTimelineEvent"); });
     t.mock.method(AIMemory, "deleteMany", async () => { deletedModels.push("AIMemory"); });
     t.mock.method(AIInsight, "deleteMany", async () => { deletedModels.push("AIInsight"); });
     t.mock.method(AIChatLog, "deleteMany", async () => { deletedModels.push("AIChatLog"); });

@@ -16,6 +16,7 @@ import {
 } from "../utils/fileUpload.js";
 import { sendError, sendSuccess } from "../utils/apiResponse.js";
 import { buildPaginationMeta, parsePagination } from "../utils/pagination.js";
+import { labResultsSchema } from "../services/ai/labExtractionService.js";
 
 const buildSignedUrl = (req, reportId, expiresAt) => {
   const token = buildSignedDownloadToken(reportId, expiresAt);
@@ -32,6 +33,7 @@ const serializeReport = (req, report) => {
     reportType: plain.reportType,
     notes: plain.notes,
     aiSummary: plain.aiSummary || "",
+    labResults: readLabResults(plain.labResultsJson),
     originalName: plain.originalName,
     storedFileName: plain.storedFileName,
     mimeType: plain.mimeType,
@@ -44,6 +46,11 @@ const serializeReport = (req, report) => {
     signedUrlExpiresAt: expiresAt,
   };
 };
+
+function readLabResults(raw) {
+  try { return labResultsSchema.parse(JSON.parse(raw || "[]")); }
+  catch { return []; }
+}
 
 const buildReportScope = (householdId, ownerId) =>
   householdId
@@ -97,6 +104,15 @@ export const listReports = async (req, res) => {
 
 export const uploadReport = async (req, res) => {
   try {
+    let labResults = [];
+    if (req.body.labResults) {
+      try {
+        labResults = labResultsSchema.parse(JSON.parse(req.body.labResults));
+        if (labResults.length && req.body.labConfirmed !== "true") throw new Error("Review required");
+      } catch {
+        return sendError(res, { status: 400, code: "INVALID_LAB_RESULTS", message: "Review and confirm valid lab results before saving." });
+      }
+    }
     const householdContext = await householdService.getOptionalUserHouseholdContext(
       req.userId,
       "uploadReport"
@@ -179,6 +195,7 @@ export const uploadReport = async (req, res) => {
         reportType: req.body.reportType,
         notes: req.body.notes || "",
         aiSummary: req.body.aiSummary || "",
+        labResultsJson: labResults.length ? JSON.stringify(labResults) : "",
         originalName: req.file.originalname,
         storedFileName,
         mimeType: result.mimeType,

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -1143,6 +1143,7 @@ const AIChat = () => {
                   </span>
                 </div>
                 <h2 className="ai-chat-main__title">Family AI advisor</h2>
+                <Link to={"/ai/intelligence" + (/^[a-f\d]{24}$/i.test(selectedContext) ? "?member=" + selectedContext : "")}>Ask about saved health records</Link>
                 <p className="ai-chat-main__subtitle">
                   {activeView === "self"
                     ? "Your personal AI coach for symptoms, medicines, reports, and reminders"
