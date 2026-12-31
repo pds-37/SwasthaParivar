@@ -6,6 +6,8 @@ import api from "../lib/api";
 import RecordTimeline from "../components/records/RecordTimeline";
 import HealthPatterns from "../components/records/HealthPatterns";
 import Monitoring, { AlertInbox, AlertStatus } from "../components/records/Monitoring";
+import TrendSignals from "../components/health/TrendSignals";
+import NativeHealthSync from "../components/health/NativeHealthSync";
 import { showUnlockedBadges } from "../lib/badges";
 import notify from "../lib/notify";
 import { Button, EmptyState, Input, Modal, Select, Skeleton } from "../components/ui";
@@ -230,6 +232,8 @@ const HealthMonitor = () => {
         ) : (
           <>
             <AlertStatus alert={checkIn?.id === selectedId ? checkIn.alert : null} />
+            {member._id === selfMember?._id && <NativeHealthSync key={member._id} member={member} onSaved={applyReading} />}
+            <TrendSignals key={member._id} memberId={member._id} />
             <section className="health-grid">
               {latestValues.map((metric) => (
                 <article key={metric.key} className="health-metric card">

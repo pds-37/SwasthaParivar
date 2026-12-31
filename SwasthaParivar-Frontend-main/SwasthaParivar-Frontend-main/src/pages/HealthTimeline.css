@@ -1,0 +1,9 @@
+.timeline-page { width: min(820px, 100%); margin: auto; padding: 2rem 1rem; }
+.timeline-page label, .timeline-page form, .lab-review__row label { display: grid; gap: .4rem; }
+.timeline-page form, .lab-review { display: grid; gap: .75rem; margin: 1rem 0; }
+.timeline-page input, .timeline-page select, .timeline-page textarea, .lab-review input { padding: .55rem; border: 1px solid #8888; border-radius: 6px; color: inherit; background: transparent; }
+.timeline-page button, .lab-review button { border: 1px solid #8888; border-radius: 6px; padding: .5rem .8rem; margin: .4rem 0; color: inherit; background: transparent; cursor: pointer; }
+.timeline-list { list-style: none; padding: 0; display: grid; gap: .75rem; }
+.timeline-list li, .lab-review__row { border: 1px solid #8885; border-radius: 10px; padding: .8rem; }
+.timeline-list strong { display: block; }
+.timeline-pagination { display: flex; align-items: center; gap: .75rem; }

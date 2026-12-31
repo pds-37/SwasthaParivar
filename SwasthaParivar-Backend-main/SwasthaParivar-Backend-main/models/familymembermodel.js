@@ -6,12 +6,19 @@ const metricEntrySchema = new mongoose.Schema({
   source: { type: String, enum: ["bluetooth"] },
   value: { type: mongoose.Schema.Types.Mixed, required: true },
   date: { type: String, required: true },
+  source: {
+    type: String,
+    enum: ["manual", "ble_device", "ble_simulated", "health_connect", "healthkit", "fitbit"],
+    default: "manual",
+  },
+  externalId: { type: String, trim: true, maxlength: 80, default: undefined },
 }, { _id: false });
 
 const healthSchema = new mongoose.Schema({
   bloodPressure: [metricEntrySchema],
   heartRate: [metricEntrySchema],
   bloodSugar: [metricEntrySchema],
+  spO2: [metricEntrySchema],
   weight: [metricEntrySchema],
   sleep: [metricEntrySchema],
   steps: [metricEntrySchema],

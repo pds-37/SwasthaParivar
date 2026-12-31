@@ -13,7 +13,12 @@ class KeyManagementService {
   }
 
   _init() {
-    const rawKeys = process.env.ENCRYPTION_KEYS || `V1:${randomBytes(32).toString("hex")}`;
+    const configuredKeys = String(process.env.ENCRYPTION_KEYS || "").trim();
+    if (process.env.NODE_ENV === "production" && !configuredKeys) {
+      throw new Error("ENCRYPTION_KEYS must be configured in production to preserve decryptable health records.");
+    }
+
+    const rawKeys = configuredKeys || `V1:${randomBytes(32).toString("hex")}`;
     const pairs = rawKeys.split(",").filter(Boolean);
 
     for (const pair of pairs) {

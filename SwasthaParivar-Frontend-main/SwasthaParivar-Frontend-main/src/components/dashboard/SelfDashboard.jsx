@@ -6,14 +6,13 @@ import {
   BrainCircuit,
   FileText,
   HeartPulse,
-  Link2,
   Smartphone,
   Sparkles,
 } from "lucide-react";
 
 import { useAuth } from "../auth-context";
 import ProfileAvatar from "../common/ProfileAvatar";
-import { Button, EmptyState, Input, PullToRefresh, Skeleton } from "../ui";
+import { Button, EmptyState, PullToRefresh, Skeleton } from "../ui";
 import { useReminders } from "../../hooks/useReminders";
 import { useReports } from "../../hooks/useReports";
 import { useFamilyStore } from "../../store/family-store";

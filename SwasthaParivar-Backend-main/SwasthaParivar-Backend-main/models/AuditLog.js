@@ -5,7 +5,26 @@ const auditLogSchema = new mongoose.Schema(
     action: {
       type: String,
       required: true,
-      enum: ["CREATE", "READ", "UPDATE", "DELETE", "EXPORT", "AI_ANALYSIS", "LOGIN", "EMERGENCY_ACCESS"]
+      enum: [
+        "CREATE",
+        "READ",
+        "UPDATE",
+        "DELETE",
+        "EXPORT",
+        "AI_ANALYSIS",
+        "LOGIN",
+        "EMERGENCY_ACCESS",
+        "SIGNAL_TRANSFORM",
+        "EVIDENCE_INGEST",
+        "CONVERGENCE_EVALUATE",
+        "STATE_TRANSITION",
+        "ASHA_SURVEY_SUBMIT",
+        "CAPACITY_UPDATE",
+        "FACILITY_CREATE",
+        "INTERVENTION_DISPATCH",
+        "INTERVENTION_FEEDBACK",
+        "ACCOUNT_DELETE_REQUESTED",
+      ],
     },
     resourceType: {
       type: String,

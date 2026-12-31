@@ -155,7 +155,7 @@ export async function runTrendAlerts() {
   logger.info({ route: "trend-alerts" }, "Trend alerts run completed");
 }
 
-cron.schedule("0 8 * * *", runTrendAlerts, {
+if (process.env.NODE_ENV !== "test") cron.schedule("0 8 * * *", runTrendAlerts, {
   timezone: "Asia/Kolkata",
 });
 

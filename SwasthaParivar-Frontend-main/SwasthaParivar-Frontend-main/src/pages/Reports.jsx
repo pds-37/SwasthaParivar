@@ -1,8 +1,4 @@
-import api, { buildApiUrl } from "../lib/api";
-import { useAuth } from "../components/auth-context";
-import { useProviders } from "../hooks/useProviders";
 import React, { useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
 import {
   Brain,
   FileImage,
@@ -18,32 +14,13 @@ import { Button, DatePicker, EmptyState, Modal, PullToRefresh, Select, Skeleton,
 import notify from "../lib/notify";
 import { useReports } from "../hooks/useReports";
 import { useFamilyStore } from "../store/family-store";
+import api from "../lib/api";
+import { Link } from "react-router-dom";
+import "./HealthTimeline.css";
 import { trackEvent } from "../utils/analytics";
 import "./Reports.css";
 
-const reportUrl = report => buildApiUrl(`/reports/${report.id}/download${new URL(report.signedUrl).search}`);
-
-async function openReport(id) {
-  const tab = window.open("about:blank", "_blank");
-  if (tab) tab.opener = null;
-  try {
-    const link = await api.get(`/reports/${id}/link`);
-    (tab || window).location.replace(reportUrl(link));
-  } catch {
-    tab?.close();
-  }
-}
-
 const reportTypes = ["Lab report", "Prescription", "Scan", "Discharge summary", "Other"];
-const maxReportBytes = 10 * 1024 * 1024;
-
-const getReportFileError = (file) => {
-  if (!file) return "Choose a report file before uploading.";
-  if (!/\.(pdf|jpe?g|png|webp)$/i.test(file.name)) return "Choose a PDF, JPEG, PNG, or WebP file.";
-  if (file.size === 0) return "This file is empty. Choose another report.";
-  if (file.size > maxReportBytes) return "Choose a file up to 10 MB.";
-  return "";
-};
 
 const inferReportTypeFromFile = (fileName = "") => {
   const normalized = fileName.toLowerCase();
@@ -56,16 +33,18 @@ const inferReportTypeFromFile = (fileName = "") => {
   return reportTypes[0];
 };
 
-const UploadReportModal = ({ members, initialMember, onClose, onUploaded }) => {
-  const [memberId, setMemberId] = useState(initialMember === "all" ? "" : initialMember);
+const UploadReportModal = ({ members, onClose, onUploaded }) => {
+  const [memberId, setMemberId] = useState("");
   const [reportType, setReportType] = useState(reportTypes[0]);
   const [notes, setNotes] = useState("");
   const [file, setFile] = useState(null);
   const [dragOver, setDragOver] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [uploadPercent, setUploadPercent] = useState(null);
-  const [uploadError, setUploadError] = useState(false);
   const [errors, setErrors] = useState({});
+  const [allowProvider, setAllowProvider] = useState(false);
+  const [extracting, setExtracting] = useState(false);
+  const [labResults, setLabResults] = useState(null);
+  const [confirmed, setConfirmed] = useState(false);
 
   React.useEffect(() => {
     if (members.length === 1 && members[0]?._id) {
@@ -74,25 +53,43 @@ const UploadReportModal = ({ members, initialMember, onClose, onUploaded }) => {
   }, [members]);
 
   const handleFileChange = (nextFile) => {
-    const fileError = nextFile ? getReportFileError(nextFile) : "";
-    if (fileError) {
-      setFile(null);
-      setErrors((previous) => ({ ...previous, file: fileError }));
-      return;
-    }
     setFile(nextFile || null);
-    setUploadError(false);
+    setLabResults(null);
+    setConfirmed(false);
+    setAllowProvider(false);
     setErrors((previous) => ({ ...previous, file: "" }));
     if (nextFile?.name) {
       setReportType(inferReportTypeFromFile(nextFile.name));
     }
   };
 
+  const extract = async () => {
+    if (!file || !memberId || !allowProvider) return;
+    setExtracting(true);
+    setErrors({});
+    try {
+      const data = new FormData();
+      data.append("file", file);
+      data.append("memberId", memberId);
+      data.append("allowProvider", "true");
+      const result = await api.post("/reports/extract", data, { suppressErrorToast: true });
+      setLabResults(result.results || []);
+      setConfirmed(false);
+    } catch (error) {
+      setErrors({ extraction: error.message || "Extraction failed. You can upload without extracted results." });
+    } finally { setExtracting(false); }
+  };
+
+  const editLab = (index, key, value) => {
+    setLabResults(rows => rows.map((row, i) => i === index ? { ...row, [key]: value } : row));
+    setConfirmed(false);
+  };
+
   const handleUpload = async () => {
     const nextErrors = {};
-    const fileError = getReportFileError(file);
-    if (fileError) nextErrors.file = fileError;
+    if (!file) nextErrors.file = "Choose a report file before uploading.";
     if (!memberId) nextErrors.memberId = "Select a family member for this report.";
+    if (labResults?.length && !confirmed) nextErrors.extraction = "Review and confirm the extracted results first.";
     setErrors(nextErrors);
 
     if (Object.keys(nextErrors).length > 0) {
@@ -100,8 +97,6 @@ const UploadReportModal = ({ members, initialMember, onClose, onUploaded }) => {
     }
 
     setUploading(true);
-    setUploadError(false);
-    setUploadPercent(null);
 
     try {
       const formData = new FormData();
@@ -109,10 +104,12 @@ const UploadReportModal = ({ members, initialMember, onClose, onUploaded }) => {
       formData.append("memberId", memberId);
       formData.append("reportType", reportType);
       formData.append("notes", notes);
+      if (labResults?.length) {
+        formData.append("labResults", JSON.stringify(labResults));
+        formData.append("labConfirmed", String(confirmed));
+      }
 
-      await onUploaded(formData, (event) => {
-        if (event.total) setUploadPercent(Math.min(100, Math.round((event.loaded / event.total) * 100)));
-      });
+      await onUploaded(formData);
     } catch (error) {
       const message =
         error?.data?.error?.code === "INVALID_HEALTH_REPORT"
@@ -123,7 +120,6 @@ const UploadReportModal = ({ members, initialMember, onClose, onUploaded }) => {
         ...previous,
         file: message,
       }));
-      setUploadError(true);
       notify.error(message);
     } finally {
       setUploading(false);
@@ -133,16 +129,16 @@ const UploadReportModal = ({ members, initialMember, onClose, onUploaded }) => {
   return (
     <Modal
       open
-      onClose={() => { if (!uploading) onClose(); }}
+      onClose={onClose}
       size="lg"
       title="Upload health report"
-      description="Attach a report, assign it to a member, and review the document whenever you need it."
+      description="Attach a report, assign it to a member, and keep it ready for AI review whenever you need it."
       footer={
         <>
-          <Button variant="secondary" onClick={onClose} disabled={uploading}>
+          <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" onClick={handleUpload} loading={uploading}>
+          <Button variant="primary" onClick={handleUpload} loading={uploading} disabled={extracting}>
             Upload report
           </Button>
         </>
@@ -154,14 +150,12 @@ const UploadReportModal = ({ members, initialMember, onClose, onUploaded }) => {
             className={`reports-dropzone ${dragOver ? "is-active" : ""} ${errors.file ? "is-error" : ""}`}
             onDragOver={(event) => {
               event.preventDefault();
-              if (uploading) return;
               setDragOver(true);
             }}
             onDragLeave={() => setDragOver(false)}
             onDrop={(event) => {
               event.preventDefault();
               setDragOver(false);
-              if (uploading) return;
               const nextFile = event.dataTransfer.files?.[0];
               if (nextFile) handleFileChange(nextFile);
             }}
@@ -169,18 +163,15 @@ const UploadReportModal = ({ members, initialMember, onClose, onUploaded }) => {
             <input
               id="report-file-picker"
               type="file"
-              accept=".pdf,.jpeg,.jpg,.png,.webp"
-              aria-label="Choose a health report"
-              disabled={uploading}
-              onChange={(event) => {
-                handleFileChange(event.target.files?.[0] || null);
-                event.target.value = "";
-              }}
+              disabled={extracting || uploading}
+              accept=".pdf,image/*"
+              onChange={(event) => handleFileChange(event.target.files?.[0] || null)}
             />
             <UploadCloud size={24} />
             <strong>{file ? file.name : "Drag and drop or choose a report"}</strong>
             <p>
-              Choose a PDF, JPEG, PNG or WebP up to 10 MB. Files are visible to your household.
+              Supports PDFs and images up to 10MB. Each file is checked to confirm it looks like a genuine medical
+              report before it is stored.
             </p>
             <Button as="label" htmlFor="report-file-picker" variant="secondary" size="sm">
               Choose file
@@ -188,15 +179,18 @@ const UploadReportModal = ({ members, initialMember, onClose, onUploaded }) => {
           </div>
 
           {errors.file ? <span className="ui-field__error">{errors.file}</span> : null}
-          {uploadError ? <span className="reports-upload-retry">Your file and details are still selected. If the connection dropped, check the report list before retrying.</span> : null}
         </div>
 
         <div className="reports-upload-fields">
           <Select
             label="Family member"
+            disabled={extracting || uploading}
             value={memberId}
             onChange={(event) => {
               setMemberId(event.target.value);
+              setLabResults(null);
+              setConfirmed(false);
+              setAllowProvider(false);
               setErrors((previous) => ({ ...previous, memberId: "" }));
             }}
             error={errors.memberId}
@@ -224,13 +218,35 @@ const UploadReportModal = ({ members, initialMember, onClose, onUploaded }) => {
             value={notes}
             onChange={(event) => setNotes(event.target.value)}
           />
+          <label>
+            <input type="checkbox" checked={allowProvider} disabled={extracting || uploading}
+              onChange={e => setAllowProvider(e.target.checked)} />
+            {" "}Allow this file to be sent to the configured AI provider for lab extraction.
+          </label>
+          <Button variant="secondary" onClick={extract} disabled={!file || !memberId || !allowProvider || extracting || uploading}>
+            {extracting ? "Extracting…" : "Extract lab results"}
+          </Button>
+          {errors.extraction && <span role="alert">{errors.extraction}</span>}
+          {labResults !== null && <fieldset className="lab-review">
+            <legend>Review extracted results</legend>
+            <p>Check each value against the original report. Correct or remove uncertain rows.</p>
+            {!labResults.length && <p>No legible lab rows were found. You can still upload the report.</p>}
+            {labResults.map((row, index) => <div className="lab-review__row" key={index}>
+              {["name", "value", "unit", "referenceRange", "date"].map(key => <label key={key}>
+                {{ name: "Test", value: "Result", unit: "Unit", referenceRange: "Reference range", date: "Report or specimen date" }[key]}
+                <input type={key === "date" ? "date" : "text"} maxLength={100} value={row[key] || ""}
+                  onChange={e => editLab(index, key, key === "date" ? e.target.value || null : e.target.value)} />
+              </label>)}
+              <button type="button" onClick={() => { setLabResults(rows => rows.filter((_, i) => i !== index)); setConfirmed(false); }}>Remove row</button>
+            </div>)}
+            {!!labResults.length && <label><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />
+              {" "}I checked these results against the report.</label>}
+          </fieldset>}
 
           {uploading ? (
-            <div className="reports-processing" role="status" aria-live="polite">
-              <div><LoaderCircle size={18} className="spin" />
-                <span>{uploadPercent === 100 ? "Saving and checking report..." : uploadPercent === null ? "Uploading report..." : `Uploading report ${uploadPercent}%`}</span>
-              </div>
-              {uploadPercent !== null ? <progress max="100" value={uploadPercent} aria-label="Report upload progress" /> : null}
+            <div className="reports-processing">
+              <LoaderCircle size={18} className="spin" />
+              <span>Uploading report and preparing it for later AI review...</span>
             </div>
           ) : null}
         </div>
@@ -240,12 +256,9 @@ const UploadReportModal = ({ members, initialMember, onClose, onUploaded }) => {
 };
 
 const Reports = () => {
-  const [searchParams, setSearchParams] = useSearchParams();
-  const { members, selfMember, selectedMember, activeView, loading: membersLoading } = useFamilyStore();
-  const { user } = useAuth();
-  const remoteReview = useProviders().gemini && user.aiConsent?.granted;
+  const { members, selfMember, activeView, loading: membersLoading } = useFamilyStore();
   const { reports, loading: reportsLoading, mutate, uploadReport, analyzeReport, deleteReport } = useReports();
-  const [showUpload, setShowUpload] = useState(() => searchParams.get("upload") === "1");
+  const [showUpload, setShowUpload] = useState(false);
   const [memberFilter, setMemberFilter] = useState("all");
   const [typeFilter, setTypeFilter] = useState("all");
   const [startDate, setStartDate] = useState("");
@@ -265,16 +278,6 @@ const Reports = () => {
     }));
   }, [members, reports]);
   const hasReports = reportsWithMembers.length > 0;
-  const closeUpload = () => {
-    setShowUpload(false);
-    if (searchParams.has("upload")) {
-      setSearchParams((previous) => {
-        const next = new URLSearchParams(previous);
-        next.delete("upload");
-        return next;
-      }, { replace: true });
-    }
-  };
 
   const filteredReports = useMemo(
     () =>
@@ -285,8 +288,8 @@ const Reports = () => {
 
         if (effectiveMemberFilter !== "all" && report.memberId !== effectiveMemberFilter) return false;
         if (typeFilter !== "all" && report.reportType !== typeFilter) return false;
-        if (startDate && createdAt < new Date(`${startDate}T00:00:00`)) return false;
-        if (endDate && createdAt > new Date(`${endDate}T23:59:59.999`)) return false;
+        if (startDate && createdAt < new Date(startDate)) return false;
+        if (endDate && createdAt > new Date(`${endDate}T23:59`)) return false;
         return true;
       }),
     [activeView, endDate, memberFilter, reportsWithMembers, selfMember?._id, startDate, typeFilter]
@@ -298,12 +301,12 @@ const Reports = () => {
       return;
     }
 
-    setMemberFilter(selectedMember?._id || "all");
-  }, [activeView, selfMember?._id, selectedMember?._id]);
+    setMemberFilter("all");
+  }, [activeView, selfMember?._id]);
 
-  const handleUploaded = async (formData, onProgress) => {
-    await uploadReport(formData, onProgress);
-    closeUpload();
+  const handleUploaded = async (formData) => {
+    await uploadReport(formData);
+    setShowUpload(false);
     trackEvent("report_uploaded", {
       active_view: activeView,
     });
@@ -314,12 +317,12 @@ const Reports = () => {
     setAnalyzingId(reportId);
 
     try {
-      const result = await analyzeReport(reportId);
+      await analyzeReport(reportId);
       trackEvent("report_ai_analysis_completed", {
         report_id: reportId,
         active_view: activeView,
       });
-      notify.success(result.aiSummary.startsWith("Local text") ? "Text extracted on this server" : "Summary generated");
+      notify.success("AI summary generated");
     } catch (error) {
       if (!error?.data?.upgradeRequired) {
         trackEvent("report_ai_analysis_failed", {
@@ -355,6 +358,7 @@ const Reports = () => {
                 Reports & records
               </span>
               <h1 className="text-h2">Keep every family report easy to find and easy to understand.</h1>
+              <Link to="/health/timeline">Open health timeline</Link>
               <p className="text-body-md">
                 {activeView === "self"
                   ? "Upload and review only your own reports, summaries, and documents from Self View."
@@ -434,7 +438,7 @@ const Reports = () => {
                 <article key={report.id} className="reports-card card card-hover">
                   <div className="reports-card__preview">
                     {report.mimeType?.startsWith("image/") ? (
-                      <img src={reportUrl(report)} alt={report.originalName} loading="lazy" />
+                      <img src={report.signedUrl} alt={report.originalName} loading="lazy" />
                     ) : report.mimeType === "application/pdf" ? (
                       <FileText size={28} />
                     ) : (
@@ -454,18 +458,18 @@ const Reports = () => {
                     <div className="reports-card__summary">
                       <span>
                         <Sparkles size={14} />
-                        Document review
+                        AI summary
                       </span>
-                      <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+                      <p>
                         {report.aiSummary ||
-                          (remoteReview ? "Request an AI summary of this report." : "Extract text locally from a PDF or an English-language scan.")}
+                          "No AI summary yet. Run AI analysis when you want a doctor-ready quick read."}
                       </p>
                     </div>
 
                     {report.notes ? <small>{report.notes}</small> : null}
 
                     <div className="reports-card__actions">
-                      {(!report.aiSummary || (remoteReview && report.aiSummary.startsWith("Local text"))) ? (
+                      {!report.aiSummary ? (
                         <Button
                           variant="primary"
                           size="sm"
@@ -473,10 +477,10 @@ const Reports = () => {
                           loading={analyzingId === report.id}
                           onClick={() => handleAnalyzeReport(report.id)}
                         >
-                          {remoteReview ? "Analyze with AI" : "Extract text"}
+                          Analyze with AI
                         </Button>
                       ) : null}
-                      <Button onClick={() => openReport(report.id)} variant="secondary" size="sm">
+                      <Button as="a" href={report.signedUrl} target="_blank" rel="noreferrer" variant="secondary" size="sm">
                         Open file
                       </Button>
                       <Button
@@ -497,7 +501,7 @@ const Reports = () => {
         </div>
       </PullToRefresh>
 
-      {showUpload ? <UploadReportModal members={availableMembers} initialMember={memberFilter} onClose={closeUpload} onUploaded={handleUploaded} /> : null}
+      {showUpload ? <UploadReportModal members={availableMembers} onClose={() => setShowUpload(false)} onUploaded={handleUploaded} /> : null}
     </div>
   );
 };

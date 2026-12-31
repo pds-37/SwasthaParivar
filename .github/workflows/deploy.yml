@@ -33,6 +33,11 @@ jobs:
           fi
 
       - name: Run backend tests
+        env:
+          NODE_ENV: test
+          MONGO_URI: mongodb://127.0.0.1:27017/test
+          JWT_SECRET: local-ci-test-secret-only
+          CORS_ORIGINS: http://localhost:5173
         run: npm test
 
       - name: Check backend syntax
@@ -89,6 +94,7 @@ jobs:
       - run: python -m pip install -r requirements.txt
       - run: python scripts/train_pipeline.py
       - run: python -m unittest test_engine
+      - run: python -m unittest discover -s tests
 
   deploy:
     runs-on: ubuntu-latest

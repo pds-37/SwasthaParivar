@@ -11,6 +11,7 @@ const HEALTH_METRICS = [
   "bloodPressure",
   "heartRate",
   "bloodSugar",
+  "spO2",
   "weight",
   "sleep",
   "steps",
@@ -155,7 +156,7 @@ async function runWeeklyDigest() {
   logger.info({ route: "weekly-digest" }, "Weekly digest run completed");
 }
 
-cron.schedule("0 9 * * 1", runWeeklyDigest, {
+if (process.env.NODE_ENV !== "test") cron.schedule("0 9 * * 1", runWeeklyDigest, {
   timezone: "Asia/Kolkata",
 });
 
