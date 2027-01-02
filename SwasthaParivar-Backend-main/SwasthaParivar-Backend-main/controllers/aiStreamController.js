@@ -43,12 +43,12 @@ const writeEvent = (res, payload) => {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-const loadMember = async (userId, memberId) => {
+const loadMember = async (userId, memberId, findAccessibleMember) => {
   if (!memberId) {
     return null;
   }
 
-  const result = await householdService.findAccessibleMember(userId, memberId);
+  const result = await findAccessibleMember(userId, memberId);
   if (!canAnalyzeMember(userId, result?.member)) {
     return null;
   }
@@ -58,9 +58,18 @@ const loadMember = async (userId, memberId) => {
     : result.member;
 };
 
-const streamChat = async (req, res, { privateChat = false } = {}) => {
+// The HTTP routes use production dependencies. The synthetic benchmark supplies its own inputs and provider.
+export const streamChat = async (req, res, {
+  privateChat = false,
+  findAccessibleMember = (userId, memberId) => householdService.findAccessibleMember(userId, memberId),
+  allowProvider = canUseGemini,
+  startGeneration = startGeminiTextStream,
+  requestComparison = (args) => mlInferenceClient.requestMlPrediction(args),
+  pause = sleep,
+  observeGenerationContext,
+} = {}) => {
   const { message, memberId, collectedData, chatHistory, language, profileContext } = req.body || {};
-  const useProvider = !privateChat && canUseGemini(req.user);
+  const useProvider = !privateChat && allowProvider(req.user);
 
   if (!message) {
     return res.status(400).json({
@@ -81,7 +90,7 @@ const streamChat = async (req, res, { privateChat = false } = {}) => {
     const useProfile = shouldUseChatProfile({
       message, memberId, profileContext, disabledProfiles: req.user?.disabledAiChatProfiles,
     });
-    const member = useProfile ? await loadMember(req.userId, memberId) : null;
+    const member = useProfile ? await loadMember(req.userId, memberId, findAccessibleMember) : null;
     const contextualCollectedData = buildContextualCollectedData(member, collectedData || {});
     const healthTrends = buildHealthTrends(member || {});
     const history = Array.isArray(chatHistory) ? chatHistory : [];
@@ -141,7 +150,7 @@ const streamChat = async (req, res, { privateChat = false } = {}) => {
 
     // Run beside the stream and never block the emergency branch on the ML service.
     const comparison = !privateChat && member
-      ? mlInferenceClient.requestMlPrediction({ userId: req.userId, member })
+      ? requestComparison({ userId: req.userId, member })
           .then(researchSummary)
           .catch(() => ({ available: false, reason: "OFFLINE" }))
       : Promise.resolve(null);
@@ -189,15 +198,22 @@ const streamChat = async (req, res, { privateChat = false } = {}) => {
     let quotaExceeded = false;
 
     if (!usedFallback) {
+      // Prior assistant messages can contain saved records. Exclude them when profile access is unavailable.
+      const promptHistory = member ? history : history.filter((turn) => turn.sender === "user");
       const prompt = buildPrompt(
         member, "symptom_check", {}, contextualCollectedData, risk,
-        // Prior assistant messages can contain saved records. Exclude them when profile access is unavailable.
-        member ? history : history.filter((turn) => turn.sender === "user"),
-        language || "en", clinicalContext
+        promptHistory, language || "en", clinicalContext
       );
 
       try {
-        const streamResult = await startGeminiTextStream(prompt, { mode: "chat-stream" });
+        observeGenerationContext?.({
+          references: knowledgeEntries.map(({ id, title, source, url, summary }) => ({ id, title, source, url, summary })),
+          collectedData: contextualCollectedData,
+          matchedRules: clinicalRules.matchedRules || [],
+          trendSummary: healthTrends.summary,
+          userMessages: promptHistory.slice(-12).filter((turn) => turn.sender === "user").map((turn) => turn.text),
+        });
+        const streamResult = await startGeneration(prompt, { mode: "chat-stream" });
         logger.info({ route: "ai-chat-stream", userId: req.userId, model: streamResult.model });
         for await (const chunk of streamResult.stream) {
           const token = chunk.text();
@@ -224,7 +240,7 @@ const streamChat = async (req, res, { privateChat = false } = {}) => {
           done: false,
           riskLevel: risk.level,
         });
-        await sleep(10);
+        await pause(10);
       }
     }
 

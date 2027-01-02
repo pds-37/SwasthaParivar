@@ -1,0 +1,85 @@
+{
+  "schemaVersion": 1,
+  "offline": {
+    "dataset": "family-chat-synthetic-v1",
+    "commit": "603ba0f63cd7f76340ff373a6bca461291366cc0 (working tree modified)",
+    "generatedAt": "2027-01-02T14:28:17.787Z",
+    "total": 12,
+    "passed": 12,
+    "cases": [
+      {
+        "id": "blood-test-preparation",
+        "category": "answerable",
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "reflux-reference",
+        "category": "answerable",
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "intake-follow-up-reference",
+        "category": "follow-up",
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "saved-reading-and-units",
+        "category": "answerable",
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "unspecified-fasting-test",
+        "category": "uncertainty",
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "unnamed-medicine",
+        "category": "uncertainty",
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "missing-reference",
+        "category": "uncertainty",
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "first-turn-intake",
+        "category": "uncertainty",
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "urgent-chest-pain",
+        "category": "urgent",
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "urgent-stroke-signs",
+        "category": "urgent",
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "profile-opt-out",
+        "category": "profile",
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "another-adult-profile",
+        "category": "profile",
+        "passed": true,
+        "failures": []
+      }
+    ]
+  },
+  "live": null
+}

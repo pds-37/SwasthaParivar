@@ -11,3 +11,9 @@
 .intelligence-page table { width: 100%; border-collapse: collapse; }
 .intelligence-page td, .intelligence-page th { text-align: left; border-bottom: 1px solid #8885; padding: .45rem; }
 .intelligence-answer { white-space: pre-wrap; }
+.intelligence-evaluation { border-bottom: 1px solid #8885; margin-bottom: 1rem; padding-bottom: 1rem; overflow-wrap: anywhere; }
+.intelligence-evaluation > :where(p, dl, ul, details) { margin-block: .5rem .8rem; }
+.intelligence-evaluation__metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: .6rem; }
+.intelligence-evaluation__metrics > div { padding: .65rem; border: 1px solid #8885; border-radius: 8px; }
+.intelligence-evaluation__metrics dd { margin: .4rem 0 0; font-weight: 600; }
+.intelligence-evaluation__evidence { white-space: pre-wrap; max-height: 18rem; overflow: auto; }

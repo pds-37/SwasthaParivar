@@ -33,6 +33,23 @@ The full backend suite requires the usual test environment settings. From the fr
 
 Run the Python evaluation before the citation script to regenerate `data/ai-evaluation.json` in the backend. The dashboard reads this saved report and shows up to 1,000 recent service events over seven days. Events contain operation, outcome, duration and the generation model name when available.
 
+## Family AI chat benchmark
+
+The Family AI chat benchmark uses only synthetic conversations. It covers supported answers, follow-up questions, missing information, urgent routing and profile permissions. The backend test command runs the offline cases on each pull request to main. The cases exercise the chat stream handler with synthetic profiles and provider calls disabled.
+
+From the backend directory, generate a dashboard report with either command.
+
+```text
+npm run evaluate:chat
+npm run evaluate:chat -- --live
+```
+
+The live run needs `CHAT_EVAL_GEMINI_API_KEY` and two distinct Gemini model IDs in `CHAT_EVAL_ANSWER_MODEL` and `CHAT_EVAL_JUDGE_MODEL`. Set them in the shell or load a local environment file with Node's `--env-file` option. Keep the key out of Git. The CLI takes its questions and profiles from checked-in fixtures and makes a bounded set of provider calls. The offline command leaves the last live results intact.
+
+The dashboard reads `data/family-chat-evaluation.json`. Publish that generated report alongside the backend to update a deployed dashboard. It includes the dataset version, code revision and run time. The live section shows how many replies were scored, whether their claims were supported, whether answerable questions were answered, and whether the assistant handled missing evidence. Provider failures and built-in fallbacks are reported separately. If available, Gemini's reported model versions appear in the report, alongside the configured model IDs. Changes are shown when the previous run has matching cases and versions, all cases were scored, and both runs matched the calibration labels.
+
+The second model grades each reply using the evidence given to chat and the case requirements. Fixed reference labels test whether the judge notices a mismatched day or unit and distinguishes a useful clarification from an unnecessary refusal. Review calibration disagreements and flagged claims before relying on the results. Live scores support release review. They represent this synthetic benchmark and do not establish clinical accuracy.
+
 ## Scope and limitations
 
 Retrieval uses local TF-IDF and latent semantic analysis with keyword matching. It requires no downloaded embedding model. It ranks at most 200 dated sources and uses up to five for generation. Only stored summaries and structured readings are included. Raw PDF extraction and general medical advice are outside this release.

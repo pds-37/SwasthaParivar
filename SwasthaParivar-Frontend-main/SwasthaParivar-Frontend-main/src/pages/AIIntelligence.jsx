@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useAuth } from "../components/auth-context";
+import FamilyChatEvaluation from "../components/ai/FamilyChatEvaluation";
 import { useFamilyStore } from "../store/family-store";
 import api from "../lib/api";
 import "./AIIntelligence.css";
@@ -87,6 +88,7 @@ export default function AIIntelligence() {
       <h2>Evaluation dashboard</h2>
       {!evaluation && !error && <p>Loading evaluation…</p>}
       {evaluation && <>
+        <FamilyChatEvaluation report={evaluation.familyChat} />
         <p>Dataset {evaluation.report.dataset} · {new Date(evaluation.report.generatedAt).toLocaleString()}</p>
         <h3>Retrieval</h3>
         <p>Version {evaluation.report.retrieval.version}</p>

@@ -55,11 +55,15 @@ router.get("/trends/:memberId", auth, aiRateLimiter.middleware(),
 router.get("/evaluation", auth, rbac("national_admin"), async (_req, res) => {
   try {
     const report = JSON.parse(await readFile(new URL("../data/ai-evaluation.json", import.meta.url), "utf8"));
+    // Keep chat evaluation separate so regenerating the records report cannot erase chat results.
+    const familyChat = await readFile(new URL("../data/family-chat-evaluation.json", import.meta.url), "utf8")
+      .then(JSON.parse)
+      .catch(() => null);
     const events = await AiIntelligenceEvent.find({ createdAt: { $gte: new Date(Date.now() - 7 * 86400000) } })
       .sort({ createdAt: -1 }).limit(1000).select("operation outcome durationMs model").lean();
     const durations = events.map((e) => e.durationMs).sort((a, b) => a - b);
     const percentile = (p) => durations.length ? durations[Math.ceil(p * durations.length) - 1] : null;
-    return sendSuccess(res, { data: { report, runtime: {
+    return sendSuccess(res, { data: { report, familyChat, runtime: {
       sampleCount: events.length, windowDays: 7, sampleLimit: 1000,
       p50Ms: percentile(0.5), p95Ms: percentile(0.95),
       outcomes: events.reduce((acc, e) => ({ ...acc, [e.outcome]: (acc[e.outcome] || 0) + 1 }), {}),
