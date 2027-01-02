@@ -19,9 +19,11 @@ import AddMemberModal from "../components/AddMemberModal";
 import { useAuth } from "../components/auth-context";
 import ProfileAvatar from "../components/common/ProfileAvatar";
 import SelfDashboard from "../components/dashboard/SelfDashboard";
+import CareAgenda from "../components/dashboard/CareAgenda";
 import InviteLink from "../components/household/InviteLink";
 import { Button, EmptyState, Modal, PullToRefresh, Skeleton } from "../components/ui";
 import { useReminders } from "../hooks/useReminders";
+import { useCareAgenda } from "../hooks/useCareAgenda";
 import notify from "../lib/notify";
 import { saveReminderDraft } from "../lib/reminderDraft";
 import { useFamilyStore } from "../store/family-store";
@@ -82,6 +84,7 @@ const FamilyDashboard = () => {
     refreshMembers,
   } = useFamilyStore();
   const { reminders: allReminders, loading: remindersLoading, mutate: refreshReminders } = useReminders();
+  const careAgenda = useCareAgenda(selectedMember?._id, !membersLoading);
   const members = useMemo(() => selectedMember ? householdMembers.filter(m => m._id === selectedMember._id) : householdMembers, [householdMembers, selectedMember]);
   const reminders = useMemo(() => selectedMember ? allReminders.filter(r => r.memberId === selectedMember._id) : allReminders, [allReminders, selectedMember]);
   const [showAddMember, setShowAddMember] = useState(false);
@@ -103,16 +106,7 @@ const FamilyDashboard = () => {
     "there";
   const dashboardHeading = `Hi, ${displayName}`;
 
-  const remindersToday = useMemo(
-    () =>
-      reminders.filter((item) => {
-        if (!item?.nextRunAt || item.active === false) return false;
-        const nextRun = new Date(item.nextRunAt);
-        const now = new Date();
-        return nextRun.toDateString() === now.toDateString();
-      }),
-    [reminders]
-  );
+  const remindersToday = careAgenda.today.filter((item) => !item.completedAt);
 
   const memberById = useMemo(
     () => new Map(members.map((member) => [member._id, member])),
@@ -160,10 +154,10 @@ const FamilyDashboard = () => {
     return null;
   }, [members]);
 
-  const showOnboardingCta = Boolean(onboardingPrompt && remindersToday.length === 0);
+  const showOnboardingCta = Boolean(onboardingPrompt && !careAgenda.loading && !careAgenda.error && remindersToday.length === 0);
   const dashboardSubheading = showOnboardingCta
     ? onboardingPrompt.message
-    : `${today} - ${remindersToday.length} due today`;
+    : careAgenda.loading || careAgenda.error ? today : `${today} · ${remindersToday.length} due today`;
 
   const recentActivity = useMemo(() => {
     const reminderEvents = reminders
@@ -200,12 +194,11 @@ const FamilyDashboard = () => {
   }, [memberById, members, reminders]);
 
   const healthAlerts = useMemo(() => {
-    const overdueReminders = reminders
-      .filter((item) => item?.active !== false && item?.nextRunAt && new Date(item.nextRunAt) < new Date())
+    const overdueReminders = careAgenda.earlier
       .map((item) => ({
-        id: `reminder-${item._id}`,
+        id: `reminder-${item.reminderId}-${item.scheduledAt}`,
         title: item.title,
-        subtitle: `${memberById.get(item.memberId)?.name || item.memberName || "Family member"} missed a scheduled reminder that should be reviewed now.`,
+        subtitle: `${memberById.get(item.memberId)?.name || item.memberName || "Family member"} has an earlier scheduled reminder.`,
         level: "danger",
         memberName: memberById.get(item.memberId)?.name || item.memberName || "Family member",
         memberAvatar: memberById.get(item.memberId)?.avatar || "",
@@ -227,7 +220,7 @@ const FamilyDashboard = () => {
       }));
 
     return [...overdueReminders, ...staleProfiles].slice(0, 6);
-  }, [memberById, members, reminders]);
+  }, [careAgenda.earlier, memberById, members]);
 
   const profilesWithFreshContext = useMemo(
     () => members.filter((member) => Boolean(getMemberSnapshot(member).latestDate)).length,
@@ -365,7 +358,7 @@ const FamilyDashboard = () => {
     <div className="dashboard-page">
       <PullToRefresh
         onRefresh={async () => {
-          await Promise.all([refreshMembers?.(), refreshReminders?.()]);
+          await Promise.allSettled([refreshMembers?.(), refreshReminders?.(), careAgenda.refresh()]);
         }}
       >
         <div className="dashboard-shell family-dashboard-shell">
@@ -505,27 +498,10 @@ const FamilyDashboard = () => {
           </div>
         </section>
 
-        <section className="dashboard-mobile-focus card" aria-label="Today's family care">
-          <span className="eyebrow"><CalendarClock size={16} /> Today&apos;s care</span>
-          <h2 className="text-h4">
-            {loading ? "Checking your care plan..." : healthAlerts.length
-              ? `${healthAlerts.length} item${healthAlerts.length === 1 ? "" : "s"} need attention`
-              : remindersToday.length
-                ? `${remindersToday.length} reminder${remindersToday.length === 1 ? "" : "s"} due today`
-                : "You are caught up today"}
-          </h2>
-          <p>{loading ? "Your latest reminders and family profiles are loading." : upcomingReminders[0]
-            ? `Next: ${upcomingReminders[0].title} · ${nextReminderLabel}`
-            : onboardingPrompt?.message || "No upcoming reminder is scheduled. Add one when you are ready."}</p>
-          <div className="dashboard-mobile-focus__actions">
-            <Button size="sm" onClick={() => navigate("/reminders")}>Open reminders</Button>
-            {onboardingPrompt ? (
-              <Button size="sm" variant="secondary" onClick={handleOnboardingAction}>{onboardingPrompt.label}</Button>
-            ) : (
-              <Button size="sm" variant="secondary" onClick={() => navigate("/reports")}>Open reports</Button>
-            )}
-          </div>
-        </section>
+        <CareAgenda key={selectedMember?._id || "family"} agenda={careAgenda}
+          scopeLabel={selectedMember?.name || "Profiles you manage"}
+          setupAction={onboardingPrompt && <Button className="care-agenda__setup" variant="secondary" size="sm"
+            onClick={handleOnboardingAction}>{onboardingPrompt.label}</Button>} />
 
         <section className="dashboard-section dashboard-family-members">
           <div className="section-header dashboard-section__heading dashboard-section__heading--inset">

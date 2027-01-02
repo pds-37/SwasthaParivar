@@ -6,6 +6,7 @@ import { sendError, sendSuccess } from "../utils/apiResponse.js";
 import { buildPaginationMeta, parsePagination } from "../utils/pagination.js";
 
 import { computeNextRun } from "../utils/reminderSchedule.js";
+import { currentCareDueAt, rememberCareOccurrence } from "../utils/careAgenda.js";
 
 const buildReminderScope = (householdId, ownerId) => {
   if (!householdId) {
@@ -154,9 +155,17 @@ export const updateReminder = async (req, res) => {
       update.active ??= true;
     }
 
+    const changesDueTime = Boolean(update.nextRunAt);
+    const changesDelivery = changesDueTime || (update.active !== undefined) ||
+      (update.memberId !== undefined) || Boolean(update.options) || Boolean(update.frequency);
+    const unset = {};
+    if (changesDueTime) unset.careOriginalDueAt = "";
+    if (changesDelivery && !update.meta) unset["meta.processingUntil"] = "";
+    if (changesDueTime && !update.meta) unset["meta.retryCount"] = "";
+    const patch = { $set: update, ...(Object.keys(unset).length ? { $unset: unset } : {}) };
     const reminder = await Reminder.findOneAndUpdate(
       { _id: req.params.id, ...buildReminderScope(householdContext?.household?._id || null, ownerId) },
-      update,
+      patch,
       { new: true, runValidators: true }
     );
 
@@ -213,10 +222,8 @@ export const triggerReminderNow = async (req, res) => {
   try {
     const ownerId = req.userId;
     const householdContext = await getHouseholdContext(ownerId, "triggerReminder");
-    const reminder = await Reminder.findOne({
-      _id: req.params.id,
-      ...buildReminderScope(householdContext?.household?._id || null, ownerId),
-    });
+    const scope = { _id: req.params.id, ...buildReminderScope(householdContext?.household?._id || null, ownerId) };
+    const reminder = await Reminder.findOne(scope).select("+careOriginalDueAt");
 
     if (!reminder) {
       return sendError(res, {
@@ -226,19 +233,25 @@ export const triggerReminderNow = async (req, res) => {
       });
     }
 
-    reminder.lastTriggeredAt = new Date();
+    const now = new Date();
+    const actualDue = currentCareDueAt(reminder);
+    if (actualDue && !(await rememberCareOccurrence(reminder, actualDue, scope))) {
+      return sendError(res, { status: 409, code: "REMINDER_CHANGED", message: "The reminder changed. Please retry." });
+    }
+    const fields = { lastTriggeredAt: now, "meta.retryCount": 0, "meta.processingUntil": null };
     if (reminder.frequency && reminder.frequency !== "once") {
-      reminder.nextRunAt = computeNextRun(
-        reminder.nextRunAt || new Date(),
-        reminder.frequency,
-        reminder.options || {}
-      );
+      fields.nextRunAt = computeNextRun(actualDue || reminder.nextRunAt || now,
+        reminder.frequency, reminder.options || {}, now);
     } else {
-      reminder.active = false;
+      fields.active = false;
     }
 
-    await reminder.save();
-    return sendSuccess(res, { data: reminder });
+    const updated = await Reminder.findOneAndUpdate({
+      ...scope, nextRunAt: reminder.nextRunAt, memberId: reminder.memberId ?? null,
+      active: reminder.active, careOriginalDueAt: reminder.careOriginalDueAt ?? null,
+    }, { $set: fields, $unset: { careOriginalDueAt: "" } }, { new: true });
+    if (!updated) return sendError(res, { status: 409, code: "REMINDER_CHANGED", message: "The reminder changed. Please retry." });
+    return sendSuccess(res, { data: updated });
   } catch (error) {
     return sendError(res, {
       status: 500,

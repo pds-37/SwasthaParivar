@@ -1,5 +1,14 @@
 import mongoose from "mongoose";
 
+const careOccurrenceSchema = new mongoose.Schema({
+  scheduledAt: { type: Date, required: true },
+  memberId: { type: mongoose.Schema.Types.ObjectId, default: null },
+  completedAt: { type: Date, default: null },
+  changedBy: { type: mongoose.Schema.Types.ObjectId, default: null },
+  changedAt: { type: Date, default: null },
+  revision: { type: Number, default: 0 },
+}, { _id: false });
+
 const reminderSchema = new mongoose.Schema({
   memberId: {
     type: mongoose.Schema.Types.ObjectId,
@@ -45,6 +54,10 @@ const reminderSchema = new mongoose.Schema({
   nextRunAt: { type: Date, required: true },
 
   active: { type: Boolean, default: true },
+
+  // Agenda state stays out of the existing schedule list and edit responses.
+  careOccurrences: { type: [careOccurrenceSchema], default: undefined, select: false },
+  careOriginalDueAt: { type: Date, default: undefined, select: false },
 
   meta: { type: mongoose.Schema.Types.Mixed },
 

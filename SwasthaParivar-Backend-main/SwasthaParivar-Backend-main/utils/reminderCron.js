@@ -2,6 +2,8 @@ import cron from "node-cron";
 import mongoose from "mongoose";
 import { randomUUID } from "node:crypto";
 import Reminder from "../models/remindermodel.js";
+import { currentCareDueAt, rememberCareOccurrence } from "./careAgenda.js";
+import { computeNextRun as computeZonedNextRun } from "./reminderSchedule.js";
 import User from "../models/user.js";
 import { sendPush } from "../controllers/notificationController.js";
 import { getRedisClient } from "./redis.js";
@@ -64,7 +66,7 @@ async function acquireRedisLock(key, ttlMs) {
   }
 }
 
-export async function runDueReminders(now = new Date()) {
+export async function runDueReminders(now = new Date(), { deliverPush = sendPush } = {}) {
   if (isReminderCycleRunning) {
     logger.warn({ route: "reminder-cron" }, "Skipping overlapping reminder cycle");
     return { skipped: true, processed: 0 };
@@ -103,13 +105,28 @@ export async function runDueReminders(now = new Date()) {
           sort: { nextRunAt: 1 },
           new: true,
         }
-      );
+      ).select("+careOriginalDueAt");
 
       if (!reminder) {
         break;
       }
 
+      const claimedSchedule = {
+        _id: reminder._id,
+        active: true,
+        deletedAt: null,
+        memberId: reminder.memberId ?? null,
+        nextRunAt: reminder.nextRunAt,
+        "meta.processingUntil": leaseExpiry,
+      };
+
       try {
+        const scheduledAt = currentCareDueAt(reminder);
+        if (scheduledAt && !(await rememberCareOccurrence(reminder, scheduledAt))) {
+          await Reminder.updateOne(claimedSchedule, { $unset: { "meta.processingUntil": "" } });
+          break;
+        }
+
         const user = await User.findById(reminder.ownerId).select(
           "email pushSubscriptions preferences"
         );
@@ -118,7 +135,7 @@ export async function runDueReminders(now = new Date()) {
         let deliveryStatus = "skipped";
 
         if (user && user.preferences?.reminderNotifications !== false) {
-          const delivery = await sendPush(
+          const delivery = await deliverPush(
             user,
             `Reminder: ${reminder.title}`,
             reminder.description || `It's time for your ${reminder.category} reminder`,
@@ -170,28 +187,34 @@ export async function runDueReminders(now = new Date()) {
           };
         }
 
+        const fields = { meta: reminder.meta, nextRunAt: reminder.nextRunAt };
+        const update = { $set: fields };
         if (shouldAdvance) {
-          reminder.lastTriggeredAt = now;
+          fields.lastTriggeredAt = now;
+          fields.meta = { ...fields.meta, retryCount: 0 };
+          update.$unset = { careOriginalDueAt: "" };
           if (reminder.frequency && reminder.frequency !== "once") {
-            reminder.nextRunAt = computeNextRun(
-              reminder.nextRunAt || now,
-              reminder.frequency,
-              reminder.options || {}
-            );
+            const anchor = scheduledAt || reminder.nextRunAt || now;
+            const options = reminder.options || {};
+            fields.nextRunAt = options.timeZone
+              ? computeZonedNextRun(anchor, reminder.frequency, options, anchor)
+              : computeNextRun(anchor, reminder.frequency, options);
           } else {
-            reminder.active = false;
+            fields.active = false;
           }
+        } else if (scheduledAt) {
+          fields.careOriginalDueAt = scheduledAt;
         }
 
-        await reminder.save();
-        processed += 1;
+        const saved = await Reminder.updateOne(claimedSchedule, update);
+        processed += saved.modifiedCount;
       } catch (itemError) {
         logger.error(
           { route: "reminder-cron", reminderId: String(reminder._id || ""), err: itemError?.message },
           "Failed processing individual reminder"
         );
         await Reminder.updateOne(
-          { _id: reminder._id },
+          { _id: reminder._id, "meta.processingUntil": leaseExpiry },
           { $set: { "meta.processingUntil": null } }
         ).catch(() => {});
       }
