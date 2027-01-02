@@ -12,8 +12,10 @@ import {
 
 import { useAuth } from "../auth-context";
 import ProfileAvatar from "../common/ProfileAvatar";
+import CareAgenda from "./CareAgenda";
 import { Button, EmptyState, PullToRefresh, Skeleton } from "../ui";
 import { useReminders } from "../../hooks/useReminders";
+import { useCareAgenda } from "../../hooks/useCareAgenda";
 import { useReports } from "../../hooks/useReports";
 import { useFamilyStore } from "../../store/family-store";
 import "../../pages/Dashboard.css";
@@ -52,12 +54,13 @@ const SelfDashboard = () => {
     refreshMembers,
   } = useFamilyStore();
   const { reminders, loading: remindersLoading, mutate: refreshReminders } = useReminders();
+  const careAgenda = useCareAgenda(selfMember?._id, Boolean(selfMember?._id) && !membersLoading);
   const { reports, loading: reportsLoading, mutate: refreshReports } = useReports();
 
   const loading = membersLoading || remindersLoading || reportsLoading;
   const firstName = user?.fullName?.split(" ")?.[0] || "there";
   const refreshAll = async () => {
-    await Promise.allSettled([refreshMembers?.(), refreshReminders?.(), refreshReports?.()]);
+    await Promise.allSettled([refreshMembers?.(), refreshReminders?.(), refreshReports?.(), careAgenda.refresh()]);
   };
 
   const personalReminders = useMemo(
@@ -188,6 +191,8 @@ const SelfDashboard = () => {
               </div>
             </div>
           </section>
+
+          <CareAgenda key={selfMember._id} agenda={careAgenda} scopeLabel="My profile" />
 
           <section className="dashboard-section">
             <div className="section-header dashboard-section__heading dashboard-section__heading--inset">

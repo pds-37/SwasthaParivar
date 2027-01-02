@@ -1,6 +1,7 @@
 import express from "express";
 import auth from "../middleware/auth.js";
 import { validate } from "../middleware/validate.js";
+import { listCareAgenda, setCareOccurrenceStatus } from "../controllers/careAgendaController.js";
 import {
   createReminder,
   deleteReminder,
@@ -12,6 +13,8 @@ import {
   updateReminder,
 } from "../controllers/reminderController.js";
 import {
+  careAgendaQuerySchema,
+  careOccurrenceStatusSchema,
   reminderBodySchema,
   reminderListQuerySchema,
   reminderParamsSchema,
@@ -22,6 +25,9 @@ const router = express.Router();
 
 router.post("/", auth, validate(reminderBodySchema), createReminder);
 router.get("/", auth, validate(reminderListQuerySchema, "query"), listReminders);
+router.get("/agenda", auth, validate(careAgendaQuerySchema, "query"), listCareAgenda);
+router.put("/:id/occurrence", auth, validate(reminderParamsSchema, "params"),
+  validate(careOccurrenceStatusSchema), setCareOccurrenceStatus);
 router.get("/:id", auth, validate(reminderParamsSchema, "params"), getReminder);
 router.put(
   "/:id",

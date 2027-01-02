@@ -19,6 +19,19 @@ export const reminderParamsSchema = z.object({
 
 export const reminderListQuerySchema = paginationSchema;
 
+const agendaTimeZoneSchema = z.string().max(80).refine(zone => IANAZone.isValidZone(zone), "Invalid time zone");
+export const careAgendaQuerySchema = z.object({
+  timeZone: agendaTimeZoneSchema.default("UTC"),
+  memberId: objectIdSchema.optional(),
+}).strict();
+
+export const careOccurrenceStatusSchema = z.object({
+  scheduledAt: z.string().datetime(),
+  completed: z.boolean(),
+  revision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER - 1),
+  timeZone: agendaTimeZoneSchema.default("UTC"),
+}).strict();
+
 const reminderFields = z.object({
   title: z.string().trim().min(2).max(120),
   description: z.string().trim().max(500),

@@ -243,6 +243,19 @@ export async function deleteUserAccountData(userId) {
 
   await auditLoggerService.anonymizeUserLogs(userId);
 
+  // Occurrences on a reminder created by someone else can outlive the acting account.
+  await Reminder.updateMany(
+    { ownerId: { $ne: userId }, "careOccurrences.changedBy": userId },
+    { $unset: { "careOccurrences.$[occurrence].changedBy": "" } },
+    { arrayFilters: [{ "occurrence.changedBy": userId }] }
+  );
+  if (memberIds.length) {
+    await Reminder.updateMany(
+      { ownerId: { $ne: userId }, "careOccurrences.memberId": { $in: memberIds } },
+      { $pull: { careOccurrences: { memberId: { $in: memberIds } } } }
+    );
+  }
+
   // Delete clinical & subsidiary records first so failed partial runs never orphan PHI behind a deleted User/Session
   await Promise.all([
     SecurityEvent.updateMany({ userId }, { $set: { userId: null, ipAddress: "redacted" } }),

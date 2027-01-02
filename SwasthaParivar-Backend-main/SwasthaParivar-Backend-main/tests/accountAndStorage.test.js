@@ -219,6 +219,10 @@ describe("Phase 8 & 9 DPDP Account Privacy and Report Storage Tests", () => {
     t.mock.method(PromptLog, "updateMany", async () => { deletedModels.push("PromptLog"); });
     t.mock.method(MLPredictionAudit, "updateMany", async () => { deletedModels.push("MLPredictionAudit"); });
     t.mock.method(HealthRecord, "deleteMany", async () => { deletedModels.push("HealthRecord"); });
+    const occurrenceCleanup = [];
+    t.mock.method(Reminder, "updateMany", async (filter, update, options) => {
+      occurrenceCleanup.push({ filter, update, options });
+    });
     t.mock.method(Reminder, "deleteMany", async () => { deletedModels.push("Reminder"); });
     t.mock.method(Report, "deleteMany", async () => { deletedModels.push("Report"); });
     t.mock.method(HealthTimelineEvent, "deleteMany", async () => { deletedModels.push("HealthTimelineEvent"); });
@@ -248,6 +252,9 @@ describe("Phase 8 & 9 DPDP Account Privacy and Report Storage Tests", () => {
     assert.deepStrictEqual(deletedObjectIds, ["rep-1"]);
     assert.deepStrictEqual(anonymizedUsers, [String(userId)]);
     assert.ok(deletedModels.includes("Session"));
+    assert.equal(occurrenceCleanup.length, 2);
+    assert.deepEqual(occurrenceCleanup[0].options.arrayFilters, [{ "occurrence.changedBy": userId }]);
+    assert.deepEqual(occurrenceCleanup[1].update.$pull.careOccurrences.memberId.$in, [memberId]);
     assert.ok(deletedModels.includes("ThreatScore"));
     assert.ok(deletedModels.includes("User"));
     assert.strictEqual(String(promotedHouseholdUpdate.update.$set.createdByUserId), String(nextUserId));
