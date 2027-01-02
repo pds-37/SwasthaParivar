@@ -16,6 +16,8 @@ const suggestedReminderSchema = new mongoose.Schema(
 
 const triageSummarySchema = new mongoose.Schema(
   {
+    evidenceStatus: { type: String, default: null },
+    evidenceProfile: { type: String, default: "" },
     tier: { type: String, default: "" },
     label: { type: String, default: "" },
     action: { type: String, default: "" },
@@ -29,6 +31,7 @@ const triageSummarySchema = new mongoose.Schema(
           title: { type: String, default: "" },
           source: { type: String, default: "" },
           url: { type: String, default: "" },
+          summary: { type: String, default: "" },
         },
       ],
       default: [],

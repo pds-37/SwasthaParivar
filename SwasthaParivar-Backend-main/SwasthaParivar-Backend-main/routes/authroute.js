@@ -9,6 +9,9 @@ import User from "../models/user.js";
 import householdService from "../services/household/HouseholdService.js";
 import { validate } from "../middleware/validate.js";
 import { loginSchema, signupSchema } from "../validations/authSchemas.js";
+import { objectIdSchema } from "../validations/commonSchemas.js";
+import { canAnalyzeMember } from "../services/ai/chatProfilePolicy.js";
+import { sendError, sendSuccess } from "../utils/apiResponse.js";
 const router = express.Router();
 
 router.get("/providers", (req, res) => res.json({ success: true, data: {
@@ -56,6 +59,21 @@ router.patch("/me", auth, validate(settingsSchema), async (req, res) => {
     success: true,
     data: safeUser,
   });
+});
+
+router.patch("/me/ai-chat-profile", auth, validate(z.object({
+  memberId: objectIdSchema,
+  enabled: z.boolean(),
+}).strict()), async (req, res) => {
+  const { memberId, enabled } = req.body;
+  const { member } = await householdService.findAccessibleMember(req.userId, memberId);
+  if (!canAnalyzeMember(req.userId, member)) {
+    return sendError(res, { status: 403, message: "You cannot change AI personalization for this profile." });
+  }
+
+  const update = { [enabled ? "$pull" : "$addToSet"]: { disabledAiChatProfiles: memberId } };
+  const user = await User.findByIdAndUpdate(req.userId, update, { new: true });
+  return sendSuccess(res, { data: householdService.buildSafeUser(user, req.householdContext || {}) });
 });
 
 export default router;

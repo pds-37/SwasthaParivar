@@ -14,13 +14,14 @@ import {
   getDoctorPacket,
   listDoctorPackets,
 } from "../controllers/doctorPacketController.js";
-import { streamChatWithAI } from "../controllers/aiStreamController.js";
+import { streamChatWithAI, streamPrivateChat } from "../controllers/aiStreamController.js";
 import appConfig from "../config/AppConfig.js";
 import { requireFeature } from "../middleware/planGuard.js";
 import { aiRateLimiter } from "../middleware/rateLimiter.js";
 import { sendError, sendSuccess } from "../utils/apiResponse.js";
 import { validate } from "../middleware/validate.js";
 import intelligenceRoutes from "./intelligenceRoutes.js";
+import privateHistoryRoutes from "./privateHistoryRoutes.js";
 import {
   aiAttachmentSchema,
   aiChatSchema,
@@ -34,6 +35,7 @@ import {
 
 const router = express.Router();
 router.use("/intelligence", intelligenceRoutes);
+router.use("/private/history", privateHistoryRoutes);
 
 router.get("/models", auth, async (req, res) => {
   try {
@@ -96,6 +98,12 @@ router.post(
   validate(aiStreamingChatSchema),
   requireFeature("aiChat"),
   streamChatWithAI
+);
+router.post(
+  "/private/chat",
+  aiRateLimiter.middleware(),
+  validate(aiStreamingChatSchema.strict()),
+  streamPrivateChat
 );
 router.post(
   "/voice/transcribe",

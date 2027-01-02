@@ -59,13 +59,15 @@ export function useStreamingChat() {
   };
 
   const stream = async (params, isRetry = false) => {
-    const { message, memberId, collectedData, chatHistory, language } = params;
+    const { message, memberId, collectedData, chatHistory, language, profileContext, privateChat } = params;
+    const path = privateChat ? "/ai/private/chat" : "/ai/chat/stream";
 
-    const response = await fetch(buildApiUrl("/ai/chat/stream"), {
+    const response = await fetch(buildApiUrl(path), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       credentials: "include",
-      body: JSON.stringify({ message, memberId, collectedData, chatHistory, language }),
+      ...(privateChat ? { cache: "no-store", redirect: "error" } : {}),
+      body: JSON.stringify({ message, memberId, collectedData, chatHistory, language, profileContext }),
     });
 
     if (response.status === 401 && !isRetry) {

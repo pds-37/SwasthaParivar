@@ -4,6 +4,8 @@ import familyMemberService from "../member/FamilyMemberService.js";
 import { generateGeminiText } from "./geminiService.js";
 import { createAiOutputSafetyLayer } from "./AiOutputSafetyLayer.js";
 import { labResultsSchema } from "./labExtractionService.js";
+import { canAnalyzeMember } from "./chatProfilePolicy.js";
+export { canAnalyzeMember } from "./chatProfilePolicy.js";
 
 const METRICS = {
   bloodPressure: "blood pressure mmHg", heartRate: "heart rate bpm",
@@ -46,15 +48,6 @@ export async function getIntelligenceMember(userId, memberId) {
     throw new IntelligenceError(403, "MEMBER_FORBIDDEN", "This profile is not available for AI analysis.");
   }
   return familyMemberService.serializeMember(m);
-}
-
-export function canAnalyzeMember(userId, m) {
-  const same = (id) => id != null && String(id) === String(userId);
-  if (!userId || !m) return false;
-  return m.linkedUserId
-    ? same(m.linkedUserId)
-    : (m.profileType === "self" && same(m.user)) ||
-      (m.profileType === "dependent" && (m.managedByUserId ? same(m.managedByUserId) : same(m.user)));
 }
 
 export function buildSources(member, reports = []) {

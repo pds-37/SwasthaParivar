@@ -15,6 +15,8 @@ const normalizeTriageSummary = (triageSummary) => {
   }
 
   return {
+    evidenceStatus: triageSummary.evidenceStatus || null,
+    evidenceProfile: String(triageSummary.evidenceProfile || "").trim().slice(0, 120),
     tier: String(triageSummary.tier || "").trim().slice(0, 32),
     label: String(triageSummary.label || "").trim().slice(0, 120),
     action: String(triageSummary.action || "").trim().slice(0, 240),
@@ -35,6 +37,7 @@ const normalizeTriageSummary = (triageSummary) => {
           title: String(ref?.title || "").trim().slice(0, 160),
           source: String(ref?.source || "").trim().slice(0, 220),
           url: String(ref?.url || "").trim().slice(0, 500),
+          summary: String(ref?.summary || "").trim().slice(0, 600),
         }))
       : [],
   };

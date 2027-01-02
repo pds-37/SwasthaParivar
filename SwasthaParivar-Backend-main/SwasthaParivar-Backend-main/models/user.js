@@ -154,6 +154,7 @@ const userSchema = new mongoose.Schema({
     type: [badgeSchema],
     default: [],
   },
+  disabledAiChatProfiles: { type: [mongoose.Schema.Types.ObjectId], default: [] },
   aiConsent: {
     type: aiConsentSchema,
     default: () => ({}),

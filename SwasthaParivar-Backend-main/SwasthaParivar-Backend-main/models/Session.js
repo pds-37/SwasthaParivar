@@ -25,6 +25,15 @@ const sessionSchema = new mongoose.Schema(
       required: true,
       index: { expires: 0 } // TTL index so MongoDB automatically deletes expired sessions
     },
+    privateHistoryChallenge: {
+      type: new mongoose.Schema({
+        challenge: String,
+        purpose: String,
+        revision: String,
+        expiresAt: Date,
+      }, { _id: false }),
+      default: undefined,
+    },
     revokedAt: {
       type: Date,
       default: null

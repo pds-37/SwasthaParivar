@@ -15,6 +15,7 @@ export const initSentry = (config) => {
     tracesSampleRate: config.isProduction ? 0.1 : 0,
     ignoreErrors: BACKEND_IGNORE_ERRORS,
     beforeSend(event, hint) {
+      if (event.request?.url?.includes("/api/ai/private/")) return null;
       const message =
         hint?.originalException?.message ||
         hint?.originalException ||

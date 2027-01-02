@@ -15,6 +15,7 @@
     "@napi-rs/canvas": "^1.2.1",
     "@sendgrid/mail": "^8.1.6",
     "@sentry/node": "^10.45.0",
+    "@simplewebauthn/server": "^14.2.1",
     "@tesseract.js-data/eng": "^1.0.0",
     "axios": "^1.19.0",
     "bcryptjs": "^2.4.3",

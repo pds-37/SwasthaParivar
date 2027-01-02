@@ -29,6 +29,7 @@
     "@fullcalendar/timegrid": "^6.1.19",
     "@mui/icons-material": "^7.3.5",
     "@mui/material": "^7.3.5",
+    "@simplewebauthn/browser": "^14.2.0",
     "axios": "^1.13.2",
     "clsx": "^2.1.1",
     "emoji-picker-react": "^4.16.1",

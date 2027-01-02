@@ -1,9 +1,33 @@
 const KNOWLEDGE_ENTRIES = [
   {
+    id: "dengue",
+    title: "Dengue and warning signs",
+    source: "World Health Organization",
+    url: "https://www.who.int/news-room/fact-sheets/detail/dengue-and-severe-dengue",
+    keywords: ["dengue"],
+    summary: "Dengue can cause fever, headache, body aches and rash. Severe symptoms can appear after fever subsides, including severe abdominal pain, continued vomiting, or bleeding. Suspected severe symptoms need urgent care.",
+  },
+  {
+    id: "acid_reflux",
+    title: "Heartburn and acid reflux",
+    source: "NHS",
+    url: "https://www.nhs.uk/conditions/heartburn-and-acid-reflux/",
+    keywords: ["acid reflux", "heartburn", "acidity"],
+    summary: "Reflux symptoms can worsen after meals or when lying down. The NHS describes ways to reduce symptoms and when to speak with a clinician, including trouble swallowing or symptoms that keep returning.",
+  },
+  {
+    id: "blood_test_preparation",
+    title: "Preparing for a blood test",
+    source: "NHS",
+    url: "https://www.nhs.uk/tests-and-treatments/blood-tests/",
+    keywords: ["blood test", "blood tests", "fasting test"],
+    summary: "Preparation depends on the particular test. The person arranging the test should tell you if you need to avoid food or drink or make any other preparations.",
+  },
+  {
     id: "emergency_red_flags",
     title: "Emergency red flags",
-    source: "General emergency care guidance aligned with WHO/NHS/CDC public health advice",
-    url: "https://www.who.int/health-topics/emergency-care",
+    source: "MedlinePlus",
+    url: "https://medlineplus.gov/ency/article/001927.htm",
     keywords: [
       "chest pain",
       "breathing",
@@ -21,8 +45,8 @@ const KNOWLEDGE_ENTRIES = [
   {
     id: "fever_child",
     title: "Fever in children",
-    source: "Public pediatric safety guidance aligned with NHS/CDC advice",
-    url: "https://www.nhs.uk/conditions/fever-in-children/",
+    source: "NHS",
+    url: "https://www.nhs.uk/symptoms/fever-in-children/",
     keywords: ["fever", "temperature", "child", "infant", "baby", "newborn", "toddler"],
     requiredAny: ["child", "infant", "baby", "newborn", "toddler"],
     summary:
@@ -31,17 +55,18 @@ const KNOWLEDGE_ENTRIES = [
   {
     id: "blood_pressure_warning",
     title: "Blood pressure warning signs",
-    source: "Public hypertension safety guidance aligned with American Heart Association advice",
-    url: "https://www.heart.org/en/health-topics/high-blood-pressure",
+    source: "American Heart Association",
+    url: "https://www.heart.org/en/health-topics/high-blood-pressure/understanding-blood-pressure-readings/when-to-call-911-for-high-blood-pressure",
     keywords: ["blood pressure", "bp", "hypertension", "headache", "dizziness"],
+    requiredAny: ["blood pressure", "bp", "hypertension"],
     summary:
       "Very high blood pressure with chest pain, breathlessness, neurological symptoms, vision changes, or severe headache can be dangerous and should be escalated urgently.",
   },
   {
     id: "diabetes_sick_day",
     title: "Diabetes sick-day safety",
-    source: "Public diabetes safety guidance aligned with CDC/NHS advice",
-    url: "https://www.cdc.gov/diabetes/",
+    source: "CDC",
+    url: "https://www.cdc.gov/diabetes/living-with/managing-sick-days.html",
     keywords: ["diabetes", "blood sugar", "glucose", "insulin", "metformin", "vomiting", "dizziness"],
     requiredAny: ["diabetes", "diabetic", "blood sugar", "glucose", "insulin", "metformin"],
     summary:
@@ -50,8 +75,8 @@ const KNOWLEDGE_ENTRIES = [
   {
     id: "pregnancy_warning",
     title: "Pregnancy warning signs",
-    source: "Public pregnancy safety guidance aligned with WHO/NHS advice",
-    url: "https://www.who.int/health-topics/maternal-health",
+    source: "CDC Hear Her",
+    url: "https://www.cdc.gov/hearher/maternal-warning-signs/index.html",
     keywords: ["pregnant", "pregnancy", "postpartum", "bleeding", "headache", "swelling", "fever"],
     requiredAny: ["pregnant", "pregnancy", "postpartum"],
     summary:
@@ -60,11 +85,11 @@ const KNOWLEDGE_ENTRIES = [
   {
     id: "medicine_safety",
     title: "Medicine safety",
-    source: "General medicine safety principles aligned with public pharmacy guidance",
+    source: "NHS Medicines A to Z",
     url: "https://www.nhs.uk/medicines/",
     keywords: ["medicine", "medication", "tablet", "dose", "dosage", "allergy", "side effect"],
     summary:
-      "Medicine advice should account for age, allergies, pregnancy, current medicines, dose, timing, and kidney/liver or chronic conditions. Unclear doses or reactions should be checked with a clinician or pharmacist.",
+      "The medicine directory has individual pages on how to take a medicine and which side effects to watch for. Search for the exact medicine named on the label.",
   },
 ];
 
@@ -82,16 +107,19 @@ export function retrieveClinicalKnowledge(message = "", context = {}) {
     .map(normalize)
     .join(" ");
 
+  const words = ` ${haystack.replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+  const matches = (keyword) => words.includes(` ${normalize(keyword).replace(/[^\p{L}\p{N}]+/gu, " ")} `);
+
   return KNOWLEDGE_ENTRIES.map((entry) => {
     if (
       Array.isArray(entry.requiredAny) &&
-      !entry.requiredAny.some((keyword) => haystack.includes(normalize(keyword)))
+      !entry.requiredAny.some(matches)
     ) {
       return { ...entry, score: 0 };
     }
 
     const score = entry.keywords.reduce(
-      (total, keyword) => total + (haystack.includes(normalize(keyword)) ? 1 : 0),
+      (total, keyword) => total + Number(matches(keyword)),
       0
     );
 

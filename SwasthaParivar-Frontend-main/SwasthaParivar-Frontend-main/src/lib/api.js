@@ -145,7 +145,7 @@ apiClient.interceptors.response.use(
       notify.error(friendlyMessage);
     }
 
-    if (status >= 500) {
+    if (status >= 500 && !originalRequest.url?.startsWith("/ai/private/")) {
       captureFrontendError(error, {
         source: "api-interceptor",
         status,

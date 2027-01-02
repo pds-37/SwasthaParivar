@@ -21,6 +21,7 @@ export const aiStreamingChatSchema = z.object({
   message: z.string().trim().min(1).max(4000),
   memberId: objectIdSchema.optional().nullable(),
   language: z.string().trim().max(8).optional(),
+  profileContext: z.enum(["auto", "requested", "off"]).optional(),
   collectedData: z.record(z.string(), z.any()).optional(),
   chatHistory: z
     .array(
@@ -78,6 +79,8 @@ export const aiMemoryBodySchema = z.object({
       })).optional().nullable(),
       triageSummary: z
         .object({
+          evidenceStatus: z.enum(["references", "unavailable"]).optional().nullable(),
+          evidenceProfile: z.string().trim().max(120).optional(),
           tier: z.string().trim().max(32).optional(),
           label: z.string().trim().max(120).optional(),
           action: z.string().trim().max(240).optional(),
@@ -91,6 +94,7 @@ export const aiMemoryBodySchema = z.object({
                 title: z.string().trim().max(160).optional(),
                 source: z.string().trim().max(220).optional(),
                 url: z.string().trim().max(500).optional(),
+                summary: z.string().trim().max(600).optional(),
               })
             )
             .max(6)

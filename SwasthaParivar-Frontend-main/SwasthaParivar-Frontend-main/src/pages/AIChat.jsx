@@ -23,6 +23,8 @@ import {
 
 import api from "../lib/api";
 import AiDisclaimer from "../components/ai/AiDisclaimer";
+import ChatEvidence from "../components/ai/ChatEvidence";
+import PrivateHistoryDialog from "../components/ai/PrivateHistoryDialog";
 import FollowUpChips from "../components/ai/FollowUpChips";
 import ProfileAvatar from "../components/common/ProfileAvatar";
 import { Button, Select } from "../components/ui";
@@ -223,6 +225,8 @@ const serializeMessagesForMemory = (entries = []) =>
     triageSummary:
       entry?.triageSummary && typeof entry.triageSummary === "object"
         ? {
+            evidenceStatus: entry.triageSummary.evidenceStatus || null,
+            evidenceProfile: String(entry.triageSummary.evidenceProfile || "").trim().slice(0, 120),
             tier: String(entry.triageSummary.tier || "").trim().slice(0, 32),
             label: String(entry.triageSummary.label || "").trim().slice(0, 120),
             action: String(entry.triageSummary.action || "").trim().slice(0, 240),
@@ -243,6 +247,7 @@ const serializeMessagesForMemory = (entries = []) =>
                   title: String(ref?.title || "").trim().slice(0, 160),
                   source: String(ref?.source || "").trim().slice(0, 220),
                   url: String(ref?.url || "").trim().slice(0, 500),
+                  summary: String(ref?.summary || "").trim().slice(0, 600),
                 }))
               : [],
           }
@@ -539,17 +544,21 @@ const Conversation = () => {
     activeView === "self" ? selfMember?._id || "self" : selectedMember?._id || "family"
   );
   const [messages, setMessages] = useState([]);
+  const [privateChat, setPrivateChat] = useState(false);
+  const [privatePanel, setPrivatePanel] = useState(null);
+  const [profileContext, setProfileContext] = useState("auto");
+  const [updatingProfile, setUpdatingProfile] = useState(false);
   const [input, setInput] = useState(() => sessionStorage.getItem("remedies_red_flag_query") || "");
   const [loading, setLoading] = useState(false);
-  const [mobileHistoryOpen, setMobileHistoryOpen] = useState(true);
+  const [mobileHistoryOpen, setMobileHistoryOpen] = useState(false);
   const [desktopRailCollapsed, setDesktopRailCollapsed] = useState(false);
   const [attachmentPreview, setAttachmentPreview] = useState(null);
   const [pendingReminderSuggestion, setPendingReminderSuggestion] = useState(null);
   const [language, setLanguage] = useState("en");
   const listRef = useRef(null);
   const { flags } = useFeatureFlags();
-  const { user } = useAuth();
-  const allowAudioUpload = useProviders().gemini && user.aiConsent?.granted;
+  const { user, updateUser } = useAuth();
+  const allowAudioUpload = useProviders().gemini && user.aiConsent?.granted && !privateChat;
   const {
     streamingText,
     isStreaming,
@@ -625,9 +634,11 @@ const Conversation = () => {
     [contextThreadKey]
   );
   
-  const { threads, saveMemory, deleteThread, usingLocalFallback, loading: chatLoading } = useAIChat(contextThreadKey, memberValue);
+  const { threads, saveMemory, deleteThread, usingLocalFallback, loading: chatLoading } =
+    useAIChat(contextThreadKey, memberValue, !privateChat);
+  const profileDisabled = user.disabledAiChatProfiles?.includes(currentContext?.memberId);
   const hasMessages = messages.length > 0;
-  const isBusy = loading || isStreaming || voiceProcessing || chatLoading;
+  const isBusy = loading || isStreaming || voiceProcessing || (!privateChat && chatLoading);
   useEffect(() => {
     setAttachmentPreview(null);
     sessionStorage.removeItem("remedies_red_flag_query");
@@ -657,7 +668,7 @@ const Conversation = () => {
   }, [contexts, selectedContext]);
 
   useEffect(() => {
-    if (chatLoading) return;
+    if (privateChat || chatLoading) return;
     const restore = entries => setMessages(current => {
       const actions = new Map(current.filter(item => item.actions?.length).map(item => [item.ts, item.actions]));
       return entries.map(entry => actions.has(entry.ts) ? { ...entry, actions: actions.get(entry.ts) } : entry);
@@ -689,7 +700,7 @@ const Conversation = () => {
     }
 
     restore(latestThread?.messages || []);
-  }, [activeThreadId, chatLoading, contextThreadKey, draftContextKey, setStoredActiveThreadId, threads]);
+  }, [activeThreadId, chatLoading, contextThreadKey, draftContextKey, privateChat, setStoredActiveThreadId, threads]);
 
   useEffect(() => {
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: "smooth" });
@@ -718,6 +729,7 @@ const Conversation = () => {
   );
 
   const persistConversation = async (nextMessages) => {
+    if (privateChat) return;
     try {
       const derivedTitle = getConversationTitle(nextMessages, `New ${contextLabel.toLowerCase()} chat`);
       const res = await saveMemory({
@@ -756,6 +768,7 @@ const Conversation = () => {
   };
 
   const startNewChat = () => {
+    if (privateChat) return;
     setStoredActiveThreadId(null);
     setDraftContextKey(contextThreadKey);
     setMessages([]);
@@ -763,6 +776,41 @@ const Conversation = () => {
     setAttachmentPreview(null);
     setPendingReminderSuggestion(null);
     setMobileHistoryOpen(false);
+  };
+
+  const beginPrivateChat = () => {
+    if (isBusy || listening) return;
+    setMessages([]);
+    setInput("");
+    resetStreaming();
+    setAttachmentPreview(null);
+    setPendingReminderSuggestion(null);
+    setMobileHistoryOpen(false);
+    setProfileContext("off");
+    setPrivateChat(true);
+  };
+
+  const endPrivateChat = () => {
+    setMessages([]);
+    setInput("");
+    resetStreaming();
+    setProfileContext("auto");
+    setPrivatePanel(null);
+    setPrivateChat(false);
+  };
+
+  const changeProfilePreference = async () => {
+    setUpdatingProfile(true);
+    try {
+      updateUser(await api.patch("/auth/me/ai-chat-profile", {
+        memberId: currentContext.memberId,
+        enabled: Boolean(profileDisabled),
+      }, { suppressErrorToast: true }));
+    } catch (error) {
+      notify.error(error.serverMessage || "Could not update profile personalization.");
+    } finally {
+      setUpdatingProfile(false);
+    }
   };
 
   const buildAiActions = (text) => {
@@ -939,7 +987,7 @@ const Conversation = () => {
 
   const sendMessage = async (messageText = input) => {
     const trimmed = String(messageText || "").trim();
-    if (!trimmed || isBusy) return;
+    if (!trimmed || isBusy || privatePanel) return;
 
     const nextUserMessage = { sender: "user", text: trimmed, ts: Date.now() };
     const history = [...messages, nextUserMessage];
@@ -947,7 +995,7 @@ const Conversation = () => {
     setInput("");
     setMobileHistoryOpen(false);
     resetStreaming();
-    trackEvent("ai_chat_message_sent", {
+    if (!privateChat) trackEvent("ai_chat_message_sent", {
       active_view: activeView,
       context: contextLabel,
       language,
@@ -960,7 +1008,10 @@ const Conversation = () => {
         chatHistory: serializeHistoryForRequest(history),
         collectedData: {},
         language,
+        profileContext,
+        privateChat,
       });
+      if (profileContext === "requested") setProfileContext("auto");
 
       let replyText =
         String(response?.reply || "").trim() ||
@@ -968,7 +1019,7 @@ const Conversation = () => {
 
       if (response?.quotaExceeded) {
         replyText = `> Warning: *The AI provider quota is temporarily exceeded. Showing pre-built guidance below. For a personalized answer, please try again later.*\n\n${replyText}`;
-      } else if (response?.fallback) {
+      } else if (response?.fallback && !privateChat) {
         replyText = `> Notice: *Using local guidance. External AI requires configuration and permission in Settings.*\n\n${replyText}`;
       }
 
@@ -981,12 +1032,18 @@ const Conversation = () => {
           intakeQuestions: response?.intakeQuestions,
           followUpPrompt: response?.followUpPrompt,
           suggestedReminder: response?.suggestedReminder,
-          disableActions: Boolean(response?.appHelp || response?.outOfScope || response?.riskLevel === "EMERGENCY"),
+          disableActions: Boolean(privateChat || response?.waitingForInput || response?.appHelp ||
+            response?.outOfScope || response?.riskLevel === "EMERGENCY" ||
+            response?.triageSummary?.evidenceStatus === "unavailable"),
         }),
       ];
       setMessages(nextMessages);
       persistConversation(nextMessages);
     } catch (error) {
+      if (privateChat) {
+        setMessages([...history, createAiMessage("Private chat is unavailable. Please try again.", { disableActions: true })]);
+        return;
+      }
       let fallbackMessage = `> Notice: *Could not reach the AI service right now. Here is pre-built guidance:*\n\n${buildClientHealthFallbackReply(trimmed, contextLabel)}`;
       const status = error?.status || null;
       const serverMessage = String(error?.message || "").trim();
@@ -1017,7 +1074,7 @@ const Conversation = () => {
   };
 
   const sendAttachment = async () => {
-    if (!attachmentPreview || isBusy) return;
+    if (!attachmentPreview || isBusy || privateChat) return;
 
     const nextMessages = [
       ...messages,
@@ -1069,7 +1126,17 @@ const Conversation = () => {
 
   return (
     <div className="ai-chat-page">
-      {usingLocalFallback && <p role="status">History is unavailable. New messages are saved only in this tab.</p>}
+      {privatePanel && (
+        <PrivateHistoryDialog
+          pendingMessages={privatePanel === "closing"
+            ? serializeMessagesForMemory(messages).map(({ sender, text, triageSummary }) => ({ sender, text, triageSummary }))
+            : null}
+          onSaved={() => { endPrivateChat(); notify.success("Private chat saved"); }}
+          onDiscard={endPrivateChat}
+          onClose={() => setPrivatePanel(null)}
+        />
+      )}
+      {!privateChat && usingLocalFallback && <p role="status">History is unavailable. New messages are saved only in this tab.</p>}
       <div className={`app-shell ai-chat-shell ${desktopRailCollapsed ? "is-rail-collapsed" : ""}`}>
         <aside
           className={`ai-chat-sidebar ${mobileHistoryOpen ? "is-open" : ""} ${desktopRailCollapsed ? "is-collapsed" : ""}`}
@@ -1084,14 +1151,14 @@ const Conversation = () => {
               <h1 className="text-h4">Conversations</h1>
             </div>
 
-            <button type="button" className="ai-chat-sidebar__new" onClick={startNewChat}>
+            <button type="button" className="ai-chat-sidebar__new" onClick={startNewChat} disabled={privateChat}>
               <Plus size={16} />
               New chat
             </button>
           </div>
 
           <div className="ai-chat-history">
-            {conversationHistory.map((conversation) => (
+            {!privateChat && conversationHistory.map((conversation) => (
               <div key={conversation._id} className={`ai-chat-history__item-wrap ${activeThreadId === conversation._id ? "is-active" : ""}`}>
                 <button
                   type="button"
@@ -1145,9 +1212,12 @@ const Conversation = () => {
                 {desktopRailCollapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
               </button>
 
-              <button type="button" className="icon-btn ai-chat-back" onClick={() => setMobileHistoryOpen(true)}>
-                <ArrowLeft size={18} />
-              </button>
+              {!privateChat && (
+                <button type="button" className="icon-btn ai-chat-back" aria-label="Show conversations"
+                  onClick={() => setMobileHistoryOpen(true)}>
+                  <ArrowLeft size={18} />
+                </button>
+              )}
 
               <div>
                 <div className="ai-chat-main__eyebrow-row">
@@ -1161,7 +1231,7 @@ const Conversation = () => {
                   </span>
                 </div>
                 <h2 className="ai-chat-main__title">Family AI advisor</h2>
-                <Link to={"/ai/intelligence" + (/^[a-f\d]{24}$/i.test(selectedContext) ? "?member=" + selectedContext : "")}>Ask about saved health records</Link>
+                {!privateChat && <Link to={"/ai/intelligence" + (/^[a-f\d]{24}$/i.test(selectedContext) ? "?member=" + selectedContext : "")}>Ask about saved health records</Link>}
                 <p className="ai-chat-main__subtitle">
                   {activeView === "self"
                     ? "Your personal AI coach for symptoms, medicines, reports, and reminders"
@@ -1171,16 +1241,51 @@ const Conversation = () => {
             </div>
 
             <div className="ai-chat-main__context">
-              <Button variant="secondary" size="sm" leftIcon={<Plus size={16} />} onClick={startNewChat}>
-                New chat
-              </Button>
+              {privateChat ? (
+                <Button variant="secondary" size="sm" disabled={isBusy || Boolean(privatePanel)}
+                  onClick={() => messages.length ? setPrivatePanel("closing") : endPrivateChat()}>
+                  End private chat
+                </Button>
+              ) : (
+                <>
+                  <Button variant="secondary" size="sm" disabled={isBusy || listening} onClick={beginPrivateChat}>
+                    Private chat
+                  </Button>
+                  <Button variant="secondary" size="sm" disabled={isBusy || listening} onClick={() => setPrivatePanel("history")}>
+                    Locked history
+                  </Button>
+                </>
+              )}
 
               <div className="badge badge--primary">
                 <UserRound size={14} />
                 Context: talking about {contextLabel}
               </div>
 
-              {flags.HINDI_AI ? (
+              {privateChat && (
+                <p className="ai-chat-private-notice" role="status">
+                  Swastha Parivar processes this chat internally using built-in guidance. Saving is optional.
+                </p>
+              )}
+              {currentContext?.memberId && (
+                <>
+                  <Select label="Saved profile for this reply" value={profileDisabled ? "off" : profileContext}
+                    disabled={isBusy || profileDisabled || Boolean(privatePanel)}
+                    onChange={(event) => setProfileContext(event.target.value)}>
+                    <option value="auto">When relevant</option>
+                    <option value="requested">Use for the next message</option>
+                    <option value="off">Do not use</option>
+                  </Select>
+                  {!privateChat && (
+                    <Button variant="secondary" size="sm" disabled={isBusy || updatingProfile || Boolean(privatePanel)}
+                      onClick={changeProfilePreference}>
+                      {profileDisabled ? "Enable personalization for this profile" : "Turn off personalization for this profile"}
+                    </Button>
+                  )}
+                </>
+              )}
+
+              {flags.HINDI_AI && !privateChat ? (
                 <Select
                   wrapperClassName="ai-chat-language"
                   label="Reply language"
@@ -1202,6 +1307,7 @@ const Conversation = () => {
                     key={context.key}
                     type="button"
                     className={`pill-button ${selectedContext === context.key ? "is-active" : ""}`}
+                    disabled={isBusy || privateChat || Boolean(privatePanel)}
                     onClick={() => {
                       setSelectedContext(context.key);
                       setSelectedMember(
@@ -1249,13 +1355,15 @@ const Conversation = () => {
                       <TriageSummary
                         triage={message.triageSummary}
                         onExport={
-                          message.triageSummary?.tier
+                          !privateChat && message.triageSummary?.tier
                             ? () => exportCarePacket(message, index)
                             : null
                         }
                       />
                     ) : null}
-                    <ReactMarkdown remarkPlugins={[remarkGfm]}>{message.text}</ReactMarkdown>
+                    {privateChat ? <p className="ai-chat-private-text">{message.text}</p>
+                      : <ReactMarkdown remarkPlugins={[remarkGfm]}>{message.text}</ReactMarkdown>}
+                    {message.sender === "ai" && <ChatEvidence triage={message.triageSummary} />}
                     {message.comparison && (
                       <details className="chat-comparison">
                         <summary>Research comparison · excluded from advice</summary>
@@ -1270,7 +1378,7 @@ const Conversation = () => {
                       </details>
                     )}
 
-                    {message.sender === "ai" &&
+                    {!privateChat && message.sender === "ai" &&
                     (message.followUpPrompt || message.suggestedReminder) ? (
                       <FollowUpChips
                         followUpPrompt={message.followUpPrompt}
@@ -1311,7 +1419,8 @@ const Conversation = () => {
                           <AiDisclaimer riskLevel={streamMeta.riskLevel} />
                         ) : null}
                         <TriageSummary triage={streamMeta.triageSummary} />
-                        <ReactMarkdown remarkPlugins={[remarkGfm]}>{streamingText}</ReactMarkdown>
+                        {privateChat ? <p className="ai-chat-private-text">{streamingText}</p>
+                          : <ReactMarkdown remarkPlugins={[remarkGfm]}>{streamingText}</ReactMarkdown>}
                         {streamMeta.followUpPrompt || streamMeta.suggestedReminder ? (
                           <FollowUpChips
                             followUpPrompt={streamMeta.followUpPrompt}
@@ -1373,8 +1482,8 @@ const Conversation = () => {
               </div>
             ) : null}
 
-            <div className="ai-chat-composer">
-              <div className="ai-chat-composer__tools">
+            <div className={`ai-chat-composer${privateChat ? " ai-chat-composer--private" : ""}`}>
+              {!privateChat && <div className="ai-chat-composer__tools">
                 <label className="ai-chat-composer__icon">
                   <Paperclip size={18} />
                   <input
@@ -1407,7 +1516,7 @@ const Conversation = () => {
                     <Mic size={18} />
                   </button>
                 ) : null}
-              </div>
+              </div>}
 
               <textarea
                 className="ai-chat-composer__input"
@@ -1418,8 +1527,10 @@ const Conversation = () => {
                   event.target.style.height = "auto";
                   event.target.style.height = `${event.target.scrollHeight}px`;
                 }}
-                placeholder="Ask about symptoms, medicines, reports, medicine photos, vitals, or reminders"
-                disabled={isBusy}
+                placeholder={privateChat ? "Type a private health question" : "Ask about symptoms, medicines, reports, medicine photos, vitals, or reminders"}
+                autoComplete={privateChat ? "off" : undefined}
+                spellCheck={privateChat ? false : undefined}
+                disabled={isBusy || Boolean(privatePanel)}
                 rows={1}
                 onKeyDown={(event) => {
                   if (event.key === "Enter" && !event.shiftKey) {
@@ -1433,7 +1544,7 @@ const Conversation = () => {
               <Button
                 rightIcon={<Send size={16} />}
                 onClick={() => sendMessage()}
-                disabled={!input.trim() || isBusy}
+                disabled={!input.trim() || isBusy || Boolean(privatePanel)}
               >
                 Send
               </Button>
@@ -1447,8 +1558,9 @@ const Conversation = () => {
 
 export default function AIChat() {
   const { activeView, selfMember, selectedMember, loading } = useFamilyStore();
+  const { user } = useAuth();
   // A late response from the previous profile must never appear in a different conversation.
   if (loading) return <p role="status">Loading conversations…</p>;
   const key = activeView === "self" ? selfMember?._id : selectedMember?._id;
-  return <Conversation key={key || "family"} />;
+  return <Conversation key={`${user?.id}:${key || "family"}`} />;
 }

@@ -400,6 +400,7 @@ class HouseholdService {
       preferences: user.preferences || {},
       badges: user.badges || [],
       aiConsent: user.aiConsent || { granted: false },
+      disabledAiChatProfiles: user.disabledAiChatProfiles || [],
       activeHouseholdId: context.household?._id || user.activeHouseholdId || null,
       primaryMemberProfileId:
         context.selfMember?._id || user.primaryMemberProfileId || null,

@@ -459,6 +459,7 @@ export function assessContextualTriage({
         title: entry.title || "",
         source: entry.source || "",
         url: entry.url || "",
+        summary: entry.summary || "",
       }))
       .slice(0, 6),
   };
@@ -589,7 +590,7 @@ INSTRUCTIONS:
 - Use trusted-source snippets only as grounding context; do not claim a diagnosis.
 - If a doctor visit is appropriate, include a short doctor-ready summary of symptoms, context, and vitals.
 - If red flags are present, stop routine advice and emphasize immediate emergency care.
-- If important context is missing, ask short follow-up questions before sounding certain.
+- If important context is missing or the sources don't support an answer, acknowledge uncertainty and ask a short follow-up question.
 - Be calm, clear, and practical.
 - Use this structure: Summary, What to do now, Watch-outs, When to contact a doctor.
 - Mention safety warnings early when risk is high.
@@ -599,6 +600,13 @@ INSTRUCTIONS:
 }
 
 export function buildFallbackResponse(message, member, risk, clinicalContext = {}) {
+  const matchedGuidance = (clinicalContext.knowledgeEntries || []).filter((entry) => entry.summary);
+  if (risk?.level !== "HIGH" && matchedGuidance.length) {
+    return matchedGuidance.slice(0, 2)
+      .map(({ title, source, summary }) => `${title} (${source})\n${summary}`)
+      .join("\n\n");
+  }
+
   const focus = member?.name || "this person";
   const ruleWarnings = clinicalContext.clinicalRules?.warnings || [];
   const trendFlags = clinicalContext.healthTrends?.flags || [];

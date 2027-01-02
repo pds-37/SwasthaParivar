@@ -178,6 +178,10 @@ app.use((err, req, res, next) => {
     });
   }
 
+  if (req.originalUrl?.startsWith("/api/ai/private/")) {
+    return sendError(res, { status: 500, message: "Private chat service is unavailable." });
+  }
+
   captureServerError(err, {
     requestId: req?.requestId,
     route: req?.originalUrl,

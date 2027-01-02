@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import appConfig from "../../config/AppConfig.js";
 import AIInsight from "../../models/aiinsightmodel.js";
 import AIMemory from "../../models/aimemorymodel.js";
+import PrivateChatVault from "../../models/PrivateChatVault.js";
 import AIChatLog from "../../models/aichatlog.js";
 import Consent from "../../models/Consent.js";
 import DoctorPacket from "../../models/doctorpacket.js";
@@ -253,6 +254,7 @@ export async function deleteUserAccountData(userId) {
     Report.deleteMany({ ownerId: userId }),
     HealthTimelineEvent.deleteMany({ ownerId: userId }),
     AIMemory.deleteMany({ ownerId: userId }),
+    PrivateChatVault.deleteOne({ ownerId: userId }),
     AIInsight.deleteMany({ ownerId: userId }),
     AIChatLog.deleteMany({ ownerId: userId }),
     SymptomEpisode.deleteMany({ ownerId: userId }),

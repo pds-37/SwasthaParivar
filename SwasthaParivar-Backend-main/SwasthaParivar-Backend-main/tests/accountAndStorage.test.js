@@ -10,6 +10,7 @@ import Reminder from "../models/remindermodel.js";
 import Report from "../models/reportmodel.js";
 import HealthTimelineEvent from "../models/healthtimelineevent.js";
 import AIMemory from "../models/aimemorymodel.js";
+import PrivateChatVault from "../models/PrivateChatVault.js";
 import AIInsight from "../models/aiinsightmodel.js";
 import AIChatLog from "../models/aichatlog.js";
 import SymptomEpisode from "../models/symptomepisode.js";
@@ -223,6 +224,10 @@ describe("Phase 8 & 9 DPDP Account Privacy and Report Storage Tests", () => {
     t.mock.method(Report, "deleteMany", async () => { deletedModels.push("Report"); });
     t.mock.method(HealthTimelineEvent, "deleteMany", async () => { deletedModels.push("HealthTimelineEvent"); });
     t.mock.method(AIMemory, "deleteMany", async () => { deletedModels.push("AIMemory"); });
+    t.mock.method(PrivateChatVault, "deleteOne", async (filter) => {
+      assert.deepStrictEqual(filter, { ownerId: userId });
+      deletedModels.push("PrivateChatVault");
+    });
     t.mock.method(AIInsight, "deleteMany", async () => { deletedModels.push("AIInsight"); });
     t.mock.method(AIChatLog, "deleteMany", async () => { deletedModels.push("AIChatLog"); });
     t.mock.method(SymptomEpisode, "deleteMany", async () => { deletedModels.push("SymptomEpisode"); });
@@ -248,6 +253,7 @@ describe("Phase 8 & 9 DPDP Account Privacy and Report Storage Tests", () => {
     assert.deepStrictEqual(deletedObjectIds, ["rep-1"]);
     assert.deepStrictEqual(anonymizedUsers, [String(userId)]);
     assert.ok(deletedModels.includes("Session"));
+    assert.ok(deletedModels.includes("PrivateChatVault"));
     assert.ok(deletedModels.includes("ThreatScore"));
     assert.ok(deletedModels.includes("User"));
     assert.strictEqual(String(promotedHouseholdUpdate.update.$set.createdByUserId), String(nextUserId));

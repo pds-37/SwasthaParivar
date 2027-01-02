@@ -35,7 +35,7 @@ const normalizeThread = (thread, fallbackMember) => ({
   localOnly: Boolean(thread?.localOnly),
 });
 
-export const useAIChat = (contextKey, memberLabel) => {
+export const useAIChat = (contextKey, memberLabel, enabled = true) => {
   const { user } = useAuth();
   const storageKey = `${user?.id}:${contextKey || "family"}`;
   const [threads, setThreads] = useState([]);
@@ -43,6 +43,7 @@ export const useAIChat = (contextKey, memberLabel) => {
   const [usingLocalFallback, setUsingLocalFallback] = useState(false);
 
   useEffect(() => {
+    if (!enabled) return;
     let cancelled = false;
 
     const loadThreads = async () => {
@@ -79,9 +80,10 @@ export const useAIChat = (contextKey, memberLabel) => {
     return () => {
       cancelled = true;
     };
-  }, [contextKey, memberLabel, storageKey]);
+  }, [contextKey, enabled, memberLabel, storageKey]);
 
   const saveMemory = async (payload) => {
+    if (!enabled) return null;
     const saveLocal = (threadPayload = payload) => {
       const threadId = threadPayload.threadId || `local_${Date.now()}`;
 

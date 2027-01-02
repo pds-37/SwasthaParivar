@@ -1,6 +1,8 @@
+import { canAnalyzeMember, shouldUseChatProfile } from "../services/ai/chatProfilePolicy.js";
 import { appHelp } from "../services/ai/appHelp.js";
 import { canUseGemini } from "../services/ai/processing.js";
 import {
+  INTAKE_PROMPT_MARKER,
   assessContextualTriage,
   assessRisk,
   buildContextualCollectedData,
@@ -47,7 +49,7 @@ const loadMember = async (userId, memberId) => {
   }
 
   const result = await householdService.findAccessibleMember(userId, memberId);
-  if (!result?.member) {
+  if (!canAnalyzeMember(userId, result?.member)) {
     return null;
   }
 
@@ -56,8 +58,9 @@ const loadMember = async (userId, memberId) => {
     : result.member;
 };
 
-export const streamChatWithAI = async (req, res) => {
-  const { message, memberId, collectedData, chatHistory, language } = req.body || {};
+const streamChat = async (req, res, { privateChat = false } = {}) => {
+  const { message, memberId, collectedData, chatHistory, language, profileContext } = req.body || {};
+  const useProvider = !privateChat && canUseGemini(req.user);
 
   if (!message) {
     return res.status(400).json({
@@ -67,7 +70,7 @@ export const streamChatWithAI = async (req, res) => {
   }
 
   res.setHeader("Content-Type", "text/event-stream");
-  res.setHeader("Cache-Control", "no-cache");
+  res.setHeader("Cache-Control", "private, no-store");
   res.setHeader("Connection", "keep-alive");
 
   const keepAlive = setInterval(() => {
@@ -75,16 +78,20 @@ export const streamChatWithAI = async (req, res) => {
   }, 15000);
 
   try {
-    const member = await loadMember(req.userId, memberId);
+    const useProfile = shouldUseChatProfile({
+      message, memberId, profileContext, disabledProfiles: req.user?.disabledAiChatProfiles,
+    });
+    const member = useProfile ? await loadMember(req.userId, memberId) : null;
     const contextualCollectedData = buildContextualCollectedData(member, collectedData || {});
     const healthTrends = buildHealthTrends(member || {});
-    const knowledgeEntries = retrieveClinicalKnowledge(message, {
-      conditions: member?.conditions || [],
-      allergies: member?.allergies || [],
-      medications: member?.medications || [],
-      pregnancyStatus: member?.pregnancyStatus || "",
-      childSensitive: Boolean(member?.childSensitive),
-    });
+    const history = Array.isArray(chatHistory) ? chatHistory : [];
+    const priorTurns = history.slice();
+    if (priorTurns.at(-1)?.sender === "user" && priorTurns.at(-1)?.text === message) priorTurns.pop();
+    const intakeReply = priorTurns.at(-1)?.sender === "ai" &&
+      priorTurns.at(-1)?.text?.startsWith(INTAKE_PROMPT_MARKER) && !message.includes("?");
+    const intakeConcern = intakeReply ? priorTurns.findLast((turn) => turn.sender === "user")?.text : "";
+    const directMatches = retrieveClinicalKnowledge(message);
+    const knowledgeEntries = directMatches.length ? directMatches : retrieveClinicalKnowledge(intakeConcern);
     const clinicalRules = evaluateClinicalRules({ message, member: member || {}, trends: healthTrends });
     const clinicalContext = {
       clinicalRules,
@@ -133,9 +140,11 @@ export const streamChatWithAI = async (req, res) => {
     }
 
     // Run beside the stream and never block the emergency branch on the ML service.
-    const comparison = mlInferenceClient.requestMlPrediction({ userId: req.userId, member })
-      .then(researchSummary)
-      .catch(() => ({ available: false, reason: "OFFLINE" }));
+    const comparison = !privateChat && member
+      ? mlInferenceClient.requestMlPrediction({ userId: req.userId, member })
+          .then(researchSummary)
+          .catch(() => ({ available: false, reason: "OFFLINE" }))
+      : Promise.resolve(null);
     const risk = mergeRisk(assessRisk(message, member), clinicalRules);
     const triageSummary = assessContextualTriage({
       message,
@@ -146,8 +155,10 @@ export const streamChatWithAI = async (req, res) => {
       healthTrends,
       knowledgeEntries,
     });
+    triageSummary.evidenceStatus = knowledgeEntries.length ? "references" : "unavailable";
+    triageSummary.evidenceProfile = member?.name || "";
     const intakeQuestions = buildIntakeQuestions(message, member, triageSummary, risk);
-    const suggestedReminder = buildSuggestedReminder(message, member);
+    const suggestedReminder = privateChat ? null : buildSuggestedReminder(message, member);
 
     if (shouldAskIntakeBeforeAnswer(intakeQuestions, chatHistory || [], risk)) {
       const intakePrompt = buildIntakePrompt(intakeQuestions, risk, member);
@@ -167,58 +178,46 @@ export const streamChatWithAI = async (req, res) => {
       return res.end();
     }
 
-    const prompt = buildPrompt(
-      member,
-      "symptom_check",
-      {},
-      contextualCollectedData,
-      risk,
-      chatHistory || [],
-      language || "en",
-      clinicalContext
-    );
+    if (!knowledgeEntries.length && risk.level !== "HIGH") {
+      const reply = "I couldn't match a reference to this question, so I'm uncertain about what applies here. What is your main concern, and when did it start?";
+      writeEvent(res, { done: true, riskLevel: risk.level, triageSummary, reply, token: reply });
+      return res.end();
+    }
 
     let fullResponse = "";
-    let usedFallback = false;
+    let usedFallback = !useProvider || !knowledgeEntries.length;
     let quotaExceeded = false;
 
-    try {
-      if (!canUseGemini(req.user)) throw new Error("Local chat mode");
-      const streamResult = await startGeminiTextStream(prompt, { mode: "chat-stream" });
+    if (!usedFallback) {
+      const prompt = buildPrompt(
+        member, "symptom_check", {}, contextualCollectedData, risk,
+        // Prior assistant messages can contain saved records. Exclude them when profile access is unavailable.
+        member ? history : history.filter((turn) => turn.sender === "user"),
+        language || "en", clinicalContext
+      );
 
-      logger.info({
-        route: "ai-chat-stream",
-        userId: req.userId,
-        model: streamResult.model,
-      });
+      try {
+        const streamResult = await startGeminiTextStream(prompt, { mode: "chat-stream" });
+        logger.info({ route: "ai-chat-stream", userId: req.userId, model: streamResult.model });
+        for await (const chunk of streamResult.stream) {
+          const token = chunk.text();
+          if (!token) continue;
 
-      for await (const chunk of streamResult.stream) {
-        const token = chunk.text();
-        if (!token) {
-          continue;
+          fullResponse += token;
+          writeEvent(res, { token, done: false, riskLevel: risk.level });
         }
-
-        fullResponse += token;
-        writeEvent(res, {
-          token,
-          done: false,
-          riskLevel: risk.level,
-        });
+      } catch (error) {
+        usedFallback = true;
+        quotaExceeded = Boolean(error?.isQuotaExhausted || isGeminiQuotaError(error));
+        logger.warn({ route: "ai-chat-stream", userId: req.userId, quotaExceeded }, "Using built-in chat guidance");
       }
-    } catch (error) {
-      usedFallback = true;
-      quotaExceeded = Boolean(error?.isQuotaExhausted || isGeminiQuotaError(error));
-      fullResponse = buildFallbackResponse(message, member, risk, clinicalContext);
+    }
 
-      if (canUseGemini(req.user)) logger.warn({
-        route: "ai-chat-stream",
-        userId: req.userId,
-        quotaExceeded,
-        error: {
-          message: error?.message || "Streaming failed, using fallback",
-        },
-      });
-
+    if (usedFallback) {
+      const guidance = buildFallbackResponse(message, member, risk, clinicalContext);
+      fullResponse = knowledgeEntries.length
+        ? guidance
+        : "I couldn't match a reference to this question. The following is general safety guidance.\n\n" + guidance;
       for (const token of chunkText(fullResponse)) {
         writeEvent(res, {
           token,
@@ -244,7 +243,7 @@ export const streamChatWithAI = async (req, res) => {
     });
     return res.end();
   } catch (error) {
-    logger.error({
+    if (!privateChat) logger.error({
       route: "ai-chat-stream",
       userId: req.userId || null,
       error: {
@@ -264,3 +263,6 @@ export const streamChatWithAI = async (req, res) => {
     clearInterval(keepAlive);
   }
 };
+
+export const streamChatWithAI = (req, res) => streamChat(req, res);
+export const streamPrivateChat = (req, res) => streamChat(req, res, { privateChat: true });
